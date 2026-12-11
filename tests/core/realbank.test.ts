@@ -1,0 +1,54 @@
+// 用真實題庫（本機匯出、不進 GitHub）檢查新版整理結果和舊版一致。沒有匯出檔就跳過。
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { prepareBank, autoOK, metaOptQ, pool, wordChips, type Question, type Stage } from '../../supabase/functions/_shared/core/index.ts';
+
+const DIR = path.resolve(__dirname, '../../../系統/部署資料/新版匯入');
+const has = fs.existsSync(path.join(DIR, 'questions.json'));
+
+function load(): Question[] {
+  const raw = JSON.parse(fs.readFileSync(path.join(DIR, 'questions.json'), 'utf8'));
+  return raw.map((r: any) => ({
+    id: r.id, unit: r.unit, stage: r.stage as Stage, form: r.form, types: r.types, concept: r.concept, stem: r.stem,
+    stemImages: r.stem_images, groupText: r.group_text, groupImages: r.group_images, options: r.options, answer: r.answer,
+    tolerance: r.tolerance, explanation: r.explanation, explanationImages: r.explanation_images, dupGroup: r.dup_group,
+    autoPaper: r.auto_paper, sourceType: r.source_type, sourceName: r.source_name, year: r.year, adapted: r.adapted, note: r.note,
+  }));
+}
+
+describe.skipIf(!has)('真實題庫', () => {
+  const raw = has ? load() : [];
+  const bank = prepareBank(raw);
+  it('題數、詞庫題、排除題和舊版一致', () => {
+    expect(raw.length).toBe(2232);
+    expect(bank.filter(q => q.form === 'word_bank').length).toBe(118);   // 舊版 119 題，老師審題刪了 0402-S52
+    expect(raw.filter(q => q.autoPaper && metaOptQ(q)).length).toBe(25);   // 和舊版 metaOptQ_ 對目前題庫的結果相同
+  });
+  it('每題答案格式正確', () => {
+    for (const q of raw) {
+      if (q.form === 'single' && autoOK(q)) expect(q.options.map((_, i) => 'ABCD'[i])).toContain(q.answer);
+      if (q.form === 'numeric') expect(Number.isNaN(Number(q.answer))).toBe(false);
+    }
+  });
+  it('選項遺失的單選題不出（8-0604H-129-3）', () => {
+    expect(autoOK(raw.find(q => q.id === '8-0604H-129-3'))).toBe(false);
+  });
+  it('實驗關：題數夠的單元才有 L4', () => {
+    const l4 = [...new Set(bank.filter(q => q.stage === 'L4').map(q => q.unit))];
+    expect(l4.length).toBeGreaterThan(0);
+    for (const u of l4) expect(pool(bank, u, 'L4').length).toBeGreaterThanOrEqual(5);
+    expect(l4).not.toContain('8-0601');
+    expect(l4).not.toContain('8-0605');
+  });
+  it('每個詞庫題都產生得出詞卡、包含全部答案', () => {
+    for (const q of bank.filter(x => x.form === 'word_bank')) {
+      const c = wordChips(q, bank);
+      for (const a of q.wordAnswers!) expect(c).toContain(a);
+      expect(c.length).toBeGreaterThan(q.wordAnswers!.length);
+    }
+  });
+  it('可自動組卷題數', () => {
+    console.log('可自動組卷', bank.filter(autoOK).length, '／', bank.length);
+  });
+});
