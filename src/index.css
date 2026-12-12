@@ -1,1 +1,32 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --color-brand: #2563eb;
+  --color-brand-soft: #eef2ff;
+  --color-ink: #1f2933;
+  --color-muted: #667085;
+  --color-line: #e4e7ec;
+  --color-page: #f3f5f8;
+  --color-st-lock: #98a2b3;
+  --color-st-ready: #2563eb;
+  --color-st-coop: #ea8a1a;
+  --color-st-retry: #0e9384;
+  --color-st-solo: #7a5af8;
+  --color-st-pass: #16a34a;
+  --color-bad: #dc2626;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--color-page); color: var(--color-ink); font-size: 17px; }
+/* iPhone 瀏海、底部橫條 */
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+/* 輸入框字級 ≥16px，iPhone 才不會自動放大 */
+input, select, textarea { font-size: 17px; }
+.stem { white-space: pre-wrap; line-height: 1.75; }
+table.tbl { border-collapse: collapse; width: 100%; font-size: 15px; }
+table.tbl th, table.tbl td { border-bottom: 1px solid var(--color-line); padding: 8px 6px; text-align: left; vertical-align: top; }
+table.tbl th { background: #f9fafb; position: sticky; top: 0; z-index: 1; font-weight: 600; white-space: nowrap; }
+table.tbl td.sticky-col, table.tbl th.sticky-col { position: sticky; left: 0; background: #fff; z-index: 2; }
+table.tbl th.sticky-col { background: #f9fafb; z-index: 3; }

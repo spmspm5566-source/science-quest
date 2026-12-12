@@ -117,8 +117,20 @@ def main():
             "open": s(d["開放"]) != "否",
         })
 
+    # 名單：學校版更新檔的「名單」（學生個資，同樣不進 GitHub）；email 綁定之後由學生登入申請、老師確認
+    roster = []
+    upd = ROOT / "系統/部署資料/學校版更新.xlsx"
+    if upd.exists():
+        for d in rows(openpyxl.load_workbook(upd, read_only=True)["名單"]):
+            if not s(d.get("姓名", "")):
+                continue
+            roster.append({"cls": s(d["班級"]), "seat": s(d["座號"]), "name": s(d["姓名"]),
+                           "elite_class": s(d.get("菁英班", "")), "elite_seat": s(d.get("菁英座號", "")),
+                           "eighth": s(d.get("第八節", "")) not in ("", "否", "no", "n", "0", "false", "×", "x"),
+                           "note": s(d.get("備註", ""))})
+
     out = {"units": list(units.values()), "unit_stages": unit_stages, "concepts": concepts,
-           "misconceptions": mis, "questions": questions, "question_templates": tpls}
+           "misconceptions": mis, "questions": questions, "question_templates": tpls, "roster": roster}
     for k, v in out.items():
         (OUT / f"{k}.json").write_text(json.dumps(v, ensure_ascii=False, indent=0), encoding="utf-8")
         print(f"{k}: {len(v)}")

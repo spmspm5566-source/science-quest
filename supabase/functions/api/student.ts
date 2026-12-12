@@ -1,0 +1,539 @@
+// 學生 API（舊版 api_init、api_bind、api_setGroup、api_start、api_review、api_reveal、api_submit、api_records、api_group、api_coopDone）
+import { DuplicateError, type Row } from '../_shared/db.ts';
+import {
+  type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
+  CAN_START, GRADE_SCENES, LETTERS, ST, STAGE_NAMES, WB_RE, autoOK, avg, commonPaper, gradeOne, isPractice, nextStatus,
+  optionPerm, prepPaper, retakePaper, reviewPaper, shuffle, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
+} from '../_shared/core/index.ts';
+import {
+  type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, keyWindows, num,
+  sceneLabel, seatKey, termNow,
+} from './context.ts';
+
+export const REVIEW_UNIT = '綜合複習';
+const stageName = (s: string) => STAGE_NAMES[s as Stage] || s;
+
+// ---------- 作答紀錄 ----------
+export const toAttempt = (r: Row): Attempt & { sceneClass: string } => ({
+  sceneClass: r.scene_class || '', id: r.id, at: Date.parse(r.at), student: r.student_key, unit: r.unit, stage: r.stage, attemptNo: r.attempt_no, kind: r.kind,
+  total: r.total, correct: r.correct, revealed: r.revealed, score: r.score, passed: r.passed, mode: r.mode, helper: r.helper,
+  statusAfter: r.status_after, scene: r.scene, cls: r.cls, term: r.term,
+});
+export const toDetail = (r: Row): Detail => ({
+  attemptId: r.attempt_id, at: Date.parse(r.at), student: r.student_key, unit: r.unit, stage: r.stage, questionId: r.question_id,
+  concept: r.concept, given: r.given, correctAnswer: r.correct_answer, correct: r.is_correct, revealed: r.peeked, misconception: r.misconception,
+});
+
+/** 一位學生的作答紀錄、作答明細（一次讀進來） */
+export class History {
+  atts: (Attempt & { sceneClass: string })[];
+  dets: Detail[];
+  constructor(atts: (Attempt & { sceneClass: string })[], dets: Detail[]) { this.atts = atts; this.dets = dets; }
+  static async load(req: Req, key: string, withDetails = true) {
+    const [a, d] = await Promise.all([
+      req.db.select('quest_attempts', { org_id: req.orgId, student_key: key }, { order: [['at', 'asc']] }),
+      withDetails ? req.db.select('attempt_items', { org_id: req.orgId, student_key: key }, { order: [['id', 'asc']] }) : Promise.resolve([]),
+    ]);
+    return new History(a.map(toAttempt), d.map(toDetail));
+  }
+  of(unit: string, stage: string) { return this.atts.filter(a => a.unit === unit && a.stage === stage); }
+  detOf(unit: string, stage: string) { return this.dets.filter(d => d.unit === unit && d.stage === stage); }
+}
+
+export function wrongOf(req: Req, h: History, unit: string, stage: Stage) {
+  const pl = req.bank.bank.filter(q => q.unit === unit && q.stage === stage && autoOK(q));
+  const hasSim = (id: string, c: string) => req.bank.templates.some(t => t.unit === unit && t.concept === c) || pl.some(x => x.id !== id && x.concept === c);
+  return wrongInfo(h.detOf(unit, stage), req.bank.byId, keyWindows(req.cfg), hasSim);
+}
+/** 採計分數：原班＋在家自學的正式闖關；原班沒有時改用菁英班（老師 2026-12-07） */
+export function countedOf(req: Req, h: History, unit: string, stage: string) {
+  const all = h.of(unit, stage).filter(a => !isPractice(a.kind));
+  const xs = all.filter(a => GRADE_SCENES.includes(a.scene));
+  return stageGrade(xs.length ? xs : all.filter(a => a.scene === SCENE.ELITE), req.passScore(unit, stage));
+}
+
+// ---------- 身分 ----------
+export interface Me { email: string; isTeacher: boolean; teacherName: string; impersonating: boolean; student: Stu | null }
+export function requireStudent(me: Me, allowNoGroup = false): Stu {
+  if (!me.student) fail('名單裡找不到 ' + me.email + '：請重新整理，選擇班級與座號完成綁定；名單裡沒有你的話請找老師');
+  if (me.student!.needGroup && !allowNoGroup) fail('請先填寫這次分組的組別與角色（重新整理就會出現）');
+  return me.student!;
+}
+
+// ---------- 題目呈現 ----------
+type Active = Row;
+function bankWith(req: Req, act: Active): Record<string, Question> {
+  const gen = act.generated || {};
+  return Object.keys(gen).length ? { ...req.bank.byId, ...gen } : req.bank.byId;
+}
+async function conceptFigs(req: Req, code: string) {
+  const names = req.bank.concepts[code]?.figures || [];
+  if (!names.length) return [];
+  const map = await req.ctx.images(names);
+  return names.map(n => map[n]).filter(Boolean);
+}
+export async function qFigs(req: Req, q: Question) {
+  const names = q.explanationImages;
+  const map = names.length ? await req.ctx.images(names) : {};
+  return names.map(n => map[n]).filter(Boolean).concat(await conceptFigs(req, q.concept));
+}
+function answerText(q: Question, perm: number[]) {
+  if (q.form === 'numeric') return q.answer;
+  if (q.form === 'word_bank') return (q.wordAnswers || []).join('；');
+  if (q.form === 'short') return q.answer;
+  return LETTERS[perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer.trim()))] || q.answer;
+}
+async function revealInfo(req: Req, q: Question, perm: number[]) {
+  return { answer: answerText(q, perm), detail: q.explanation || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q) };
+}
+async function hintInfo(req: Req, q: Question) {
+  return { hint: true, concept: req.conceptName(q.concept), figs: await conceptFigs(req, q.concept) };
+}
+/** 第 1 次與練習可以看答案；重新作答只能看提示 */
+const canSeeAnswer = (act: Active) => act.attempt_no === 1 || isPractice(act.kind);
+
+async function paperView(req: Req, act: Active, stu: Stu | null, h?: History) {
+  const bank = bankWith(req, act);
+  const perms = act.option_orders || {};
+  const imgNames: string[] = [];
+  const items = (act.question_ids as string[]).map(id => {
+    const q = bank[id];
+    const it: Row = {
+      qid: id, form: q.form, stem: q.stem, src: srcLabel(q), stemImgs: q.stemImages, groupText: q.groupText, groupImgs: q.groupImages, options: [],
+    };
+    if (q.form === 'word_bank') { it.chips = perms[id] || []; it.segs = q.stem.split(WB_RE); it.stem = ''; }
+    if (q.form === 'single') it.options = (perms[id] || []).map((i: number) => ({ text: q.options[i]?.text || '', imgs: q.options[i]?.images || [] }));
+    imgNames.push(...it.stemImgs, ...it.groupImgs, ...it.options.flatMap((o: Row) => o.imgs));
+    return it;
+  });
+  const show = canSeeAnswer(act);
+  const revealed: Record<string, unknown> = {};
+  for (const id of act.revealed as string[]) revealed[id] = show ? await revealInfo(req, bank[id], perms[id] || []) : await hintInfo(req, bank[id]);
+  const practice = isPractice(act.kind);
+  return {
+    attemptId: act.id, unit: act.unit, unitName: act.unit === REVIEW_UNIT ? REVIEW_UNIT : req.unitName(act.unit), stage: act.stage,
+    attemptNo: act.attempt_no, kind: act.kind as Kind, practice, canReveal: show, canHint: !show, revealed,
+    eighth: stu?.scene === SCENE.EIGHTH,
+    failsBefore: practice || !h ? 0 : h.of(act.unit, act.stage).filter(a => !isPractice(a.kind) && !a.passed).length,
+    items, images: await req.ctx.images(imgNames), passScore: req.passScore(act.unit, act.stage),
+  };
+}
+
+function newActive(req: Req, key: string, unit: string, stage: string, no: number, kind: Kind, ids: string[], gen: Record<string, Question> = {}): Active {
+  const bank = { ...req.bank.byId, ...gen };
+  const perms: Record<string, unknown> = {};
+  ids.forEach(id => {
+    const q = bank[id];
+    if (q.form === 'single') perms[id] = optionPerm(q);
+    else if (q.form === 'word_bank') perms[id] = wordChips(q, req.bank.bank);
+  });
+  return {
+    id: crypto.randomUUID(), org_id: req.orgId, student_key: key, unit, stage, attempt_no: no, kind, question_ids: ids,
+    option_orders: perms, revealed: [], generated: gen, created_at: req.iso,
+  };
+}
+/** 寫入新卷；同一關同時開了兩次（重複按）就用先寫入的那份 */
+async function saveActive(req: Req, act: Active): Promise<Active> {
+  try { await req.db.insert('active_attempts', [act]); return act; } catch (e) {
+    if (!(e instanceof DuplicateError)) throw e;
+    const [old] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: act.student_key, unit: act.unit, stage: act.stage });
+    if (!old) throw e;
+    return old;
+  }
+}
+
+// ======================= API =======================
+
+export async function init(req: Req, me: Me, real: string) {
+  const out: Row = {
+    me: { email: me.email, isTeacher: me.isTeacher, impersonating: me.impersonating, teacherName: me.teacherName, student: me.student },
+    term: termNow(req.now),
+  };
+  const s = me.student;
+  if (!s && !me.isTeacher && !me.impersonating) {
+    const pr = req.roster.find(r => r.pending_email === real && !r.email);
+    if (pr) out.pending = { cls: clsKey(pr.cls), seat: seatKey(pr.seat), name: pr.name };
+    else {
+      const [grad] = await req.db.select('roster', { org_id: req.orgId, email: real });
+      if (grad?.graduated) out.graduated = grad.graduated;
+      else out.bind = bindOptions(req);
+    }
+  }
+  if (!s) return out;
+  out.roles = ROLES; out.groupMax = num(req.cfg, '組別上限'); out.period = req.period; out.eighthSkip = req.eighthSkip(s);
+  if (s.needGroup) return out;
+
+  await req.loadHomeAndPrep();
+  const units = req.unitsFor(req.gradeOf(s));
+  const mates = s.gk ? req.groupMembers(s.gk) : [];
+  await req.progressOf([s.key, ...mates.map(m => m.key)]);
+  const [h, active] = await Promise.all([
+    History.load(req, s.key), req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key }),
+  ]);
+  const canCoop = !!s.gk && req.isCoopRole(s.role);
+  const coopers = (unit: string, st: Stage) => mates.filter(m => req.isCoopRole(m.role) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name);
+  out.units = units.map(u => {
+    const sm = req.statusMap(s.key, u);
+    return {
+      unit: u, name: req.unitName(u), done: req.atHome(s) ? req.homeDone(s, u) : null,
+      stages: req.stagesOf(u).map(st => {
+        const mine = h.of(u, st), act = active.find(a => a.unit === u && a.stage === st);
+        const wi = sm[st] === ST.PASS ? wrongOf(req, h, u, st) : [];
+        return {
+          stage: st, status: sm[st], pass: req.passScore(u, st), attempts: mine.length, practices: mine.filter(a => isPractice(a.kind)).length,
+          wrongCount: wi.length, wrongExam: wi.filter(x => x.key === 'EXAM').length, wrongReview: wi.filter(x => x.key === 'REVIEW').length,
+          activeKind: act ? act.kind : '', inProgress: !!act,
+          best: mine.length ? Math.max(...mine.map(a => a.score)) : null, avg: avg(mine.map(a => a.score)),
+          counted: countedOf(req, h, u, st),
+          coopBy: sm[st] === ST.COOP ? coopers(u, st) : [],
+          homeBlocked: !!req.homeBlock(s, u, st), prep: req.prepOn(s, u, st),
+        };
+      }),
+    };
+  });
+  const ra = active.find(a => a.kind === 'review');
+  out.review = { active: ra ? ra.stage : '', units: out.units.map((u: Row) => ({ unit: u.unit, name: u.name, passed: u.stages.filter((x: Row) => x.status === ST.PASS).map((x: Row) => x.stage) })) };
+  out.live = null;   // 課堂練習在老師端完成後加入
+  out.groupMates = mates.filter(m => m.key !== s.key).map(m => m.name);
+  out.canCoop = canCoop;
+  out.coopTodo = [];
+  if (canCoop) units.forEach(u => {
+    const mine = req.statusMap(s.key, u);
+    req.stagesOf(u).forEach(st => {
+      if (mine[st] !== ST.PASS) return;
+      const n = mates.filter(m => req.statusMap(m.key, u)[st] === ST.COOP).length;
+      if (n) out.coopTodo.push({ unit: u, name: req.unitName(u), stage: st, n });
+    });
+  });
+  return out;
+}
+
+// ---------- 綁定座號 ----------
+function bindOptions(req: Req) {
+  const by: Record<string, string[]> = {};
+  req.roster.forEach(r => {
+    const c = clsKey(r.cls);
+    if (!c || r.email || r.pending_email || inactiveNote(r) || !String(r.name || '').trim()) return;
+    (by[c] ||= []).push(seatKey(r.seat));
+  });
+  return Object.keys(by).sort(cmpCls).map(c => ({ cls: c, seats: by[c].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)) }));
+}
+async function checkBind(req: Req, real: string, cls: unknown, seat: unknown) {
+  if (req.roster.some(r => r.email === real)) fail('你的帳號已經綁定過了，請重新整理');
+  if (req.roster.some(r => r.pending_email === real)) fail('你已經送出申請了，請等老師確認（重新整理可以看到）');
+  const [grad] = await req.db.select('roster', { org_id: req.orgId, email: real });
+  if (grad?.graduated) fail('你已經畢業了（' + grad.graduated + '），系統不能再登入');
+  const r = req.roster.find(x => clsKey(x.cls) === clsKey(cls) && seatKey(x.seat) === seatKey(seat));
+  if (!r || !String(r.name || '').trim()) fail('名單裡沒有 ' + cls + ' 班 ' + seat + ' 號，請確認班級和座號');
+  if (inactiveNote(r!)) fail('這個座號目前不能登入，請找老師');
+  if (r!.email) fail('這個座號已經被綁定了；如果不是你綁的，請找老師解除');
+  if (r!.pending_email) fail('這個座號已經有人申請、正在等老師確認；如果不是你，請找老師');
+  return r!;
+}
+export async function bindLookup(req: Req, real: string, a: Row) {
+  const r = await checkBind(req, real, a.cls, a.seat);
+  return { cls: clsKey(r.cls), seat: seatKey(r.seat), name: r.name };
+}
+/** 學生確認姓名後送出申請；老師在後台按「確認」才綁定（老師 2026-12-06） */
+export async function bind(req: Req, real: string, a: Row) {
+  const r = await checkBind(req, real, a.cls, a.seat);
+  const n = await req.db.update('roster', { id: r.id, email: null, pending_email: null }, { pending_email: real, pending_at: req.iso });
+  if (!n) fail('這個座號剛剛被別人申請了，請重新整理');
+  return { name: r.name, pending: true };
+}
+export async function cancelBind(req: Req, real: string) {
+  const r = req.roster.find(x => x.pending_email === real && !x.email);
+  if (!r) fail('沒有等待確認的申請');
+  await req.db.update('roster', { id: r!.id }, { pending_email: null, pending_at: null });
+  return true;
+}
+
+// ---------- 分組 ----------
+export function checkGroup(req: Req, group: unknown, role: unknown) {
+  const max = num(req.cfg, '組別上限');
+  const g = String(group ?? '').trim().replace(/[第組\s]/g, '');
+  if (!g) fail('請選擇組別');
+  if (/^\d+$/.test(g) && (Number(g) < 1 || Number(g) > max)) fail('組別要在 1～' + max + ' 之間');
+  if (!ROLES.includes(String(role))) fail('角色要是：' + ROLES.join('、'));
+  return /^\d+$/.test(g) ? String(Number(g)) : g;
+}
+export async function setGroup(req: Req, me: Me, a: Row) {
+  const s = requireStudent(me, true);
+  if (s.scene === SCENE.EIGHTH) fail('第八節不分組，不用填組別');
+  if (s.scene === SCENE.SUMMER && s.sceneCls === SUMMER_SELF) fail('暑期自學不分組，不用填組別');
+  if (!s.needGroup) fail('這次分組已經填過了（' + gLabel(s.gk) + '），要修改請找老師');
+  const g = checkGroup(req, a.group, a.role);
+  await req.db.insert('groups', [{ org_id: req.orgId, period: req.period, scene: s.groupScene, cls: s.sceneCls, student_key: s.key, group_no: g, role: String(a.role), at: req.iso }]);
+  return { group: g, role: String(a.role) };
+}
+
+// ---------- 開始作答 ----------
+export async function commonIds(req: Req, unit: string, stage: Stage, n: number, who: string) {
+  const [row] = await req.db.select('common_papers', { org_id: req.orgId, unit, stage });
+  const r = commonPaper(req.bank.bank, req.bank.byId, unit, stage, n, row ? row.question_ids : null);
+  if (!r.changed) return r.ids;
+  if (row) { await req.db.update('common_papers', { org_id: req.orgId, unit, stage }, { question_ids: r.ids }); return r.ids; }
+  try {
+    await req.db.insert('common_papers', [{ org_id: req.orgId, unit, stage, question_ids: r.ids, created_at: req.iso, created_by: who }]);
+    return r.ids;
+  } catch (e) {
+    if (!(e instanceof DuplicateError)) throw e;   // 兩人同時建共同卷：用先建好的那份
+    const [again] = await req.db.select('common_papers', { org_id: req.orgId, unit, stage });
+    return again.question_ids as string[];
+  }
+}
+
+export async function start(req: Req, me: Me, a: Row) {
+  const s = requireStudent(me);
+  const unit = String(a.unit), stage = String(a.stage) as Stage, wantKind = String(a.kind || '');
+  if (!req.stagesOf(unit).includes(stage)) fail('沒有這個關卡：' + req.unitName(unit) + ' ' + stageName(stage));
+  const h = await History.load(req, s.key);
+  const [old] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, unit, stage });
+  if (old) return paperView(req, old, s, h);
+  await req.loadHomeAndPrep();
+  const hb = req.homeBlock(s, unit, stage);
+  if (hb) fail(hb);
+  const n = req.perPaper(unit, stage);
+  const mine = h.of(unit, stage);
+  if (req.prepOn(s, unit, stage)) {
+    // 練習中：不用共同卷的題目（保留給正式挑戰），不看關卡是否解鎖
+    const keep = await commonIds(req, unit, stage, n, '系統（練習期）');
+    const ids = prepPaper(req.bank.bank, unit, stage, n, keep);
+    if (!ids.length) fail('這一關的題目不夠練習（題目都在正式挑戰卷裡），請找老師');
+    const no = mine.filter(x => x.kind === 'prep').length + 1;
+    return paperView(req, await saveActive(req, newActive(req, s.key, unit, stage, no, 'prep', shuffle(ids))), s, h);
+  }
+  await req.progressOf([s.key]);
+  const status = req.statusMap(s.key, unit)[stage]!;
+  const practice = status === ST.PASS;
+  if (!practice && !CAN_START.includes(status) && !(status === ST.COOP && req.eighthSkip(s))) {
+    fail(status === ST.COOP ? '這一關要先完成共學，請組長按「本組共學完成」後再作答' : '這一關目前是「' + status + '」，還不能作答');
+  }
+  const no = mine.filter(x => x.kind !== 'prep').length + 1;
+  let act: Active;
+  if (practice && wantKind === 'wrong') {
+    const w = wrongPaper(req.bank.bank, req.bank.byId, unit, stage, wrongOf(req, h, unit, stage), req.bank.templates);
+    if (!w.ids.length) fail('這一關目前沒有需要加強的錯題，可以改按「重複練習」');
+    act = newActive(req, s.key, unit, stage, no, 'wrong', shuffle(w.ids), w.gen);
+  } else {
+    const ids = no === 1 && !practice ? await commonIds(req, unit, stage, n, s.name)
+      : retakePaper(req.bank.bank, unit, stage, n, h.detOf(unit, stage), mine, num(req.cfg, '錯題上限比例'));
+    act = newActive(req, s.key, unit, stage, no, practice ? 'practice' : no === 1 ? 'A' : 'personal', shuffle(ids));
+  }
+  return paperView(req, await saveActive(req, act), s, h);
+}
+
+/** 綜合複習：自選單元、階段（或全部）、題數 5～50，只出已過關階段 */
+export async function review(req: Req, me: Me, a: Row) {
+  const s = requireStudent(me);
+  const [old] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, kind: 'review' });
+  if (old) return paperView(req, old, s);
+  const all = req.unitsFor(req.gradeOf(s));
+  const units = ((a.units || []) as unknown[]).map(String).filter(u => all.includes(u));
+  if (!units.length) fail('請至少選一個單元');
+  const stage = String(a.stage || '全部');
+  const n = Math.max(5, Math.min(50, Math.round(Number(a.n) || 20)));
+  await req.progressOf([s.key]);
+  const pairs: [string, Stage][] = [];
+  units.forEach(u => {
+    const sm = req.statusMap(s.key, u);
+    req.stagesOf(u).forEach(st => { if ((stage === '全部' || stage === st) && sm[st] === ST.PASS) pairs.push([u, st]); });
+  });
+  if (!pairs.length) fail('選的單元' + (stage === '全部' ? '' : '在「' + stageName(stage) + '」') + '還沒有已過關的階段；綜合複習只出已過關階段的題目');
+  const ids = reviewPaper(req.bank.bank, pairs, n);
+  const label = units.map(u => req.unitName(u)).join('、') + '｜' + (stage === '全部' ? '各階段混合' : stageName(stage));
+  const h = await History.load(req, s.key, false);
+  const no = h.atts.filter(x => x.unit === REVIEW_UNIT).length + 1;
+  return paperView(req, await saveActive(req, newActive(req, s.key, REVIEW_UNIT, label, no, 'review', shuffle(ids))), s);
+}
+
+// ---------- 看答案／看提示 ----------
+export async function reveal(req: Req, me: Me, a: Row) {
+  const s = requireStudent(me, true);
+  const [act] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) });
+  if (!act) fail('找不到這次作答，可能已經交卷了，請重新整理');
+  const qid = String(a.qid);
+  if (!(act.question_ids as string[]).includes(qid)) fail('這題不在這份卷裡');
+  if (!(act.revealed as string[]).includes(qid)) await req.db.update('active_attempts', { id: act.id }, { revealed: [...act.revealed, qid] });
+  const q = bankWith(req, act)[qid];
+  return canSeeAnswer(act) ? revealInfo(req, q, (act.option_orders || {})[qid] || []) : hintInfo(req, q);
+}
+
+// ---------- 交卷 ----------
+const MSG: Record<string, string> = {
+  [ST.PASS]: '恭喜過關！下一關已經解鎖。',
+  [ST.SOLO]: '分數達標了！因為這次有被協助，請再獨立完成一次（會換一份卷）才算過關。',
+  [ST.COOP]: '還差一點！請先和小組共學，組長按「本組共學完成」後，再作答一次（錯題會優先出現）。',
+  retry: '還差一點！先仔細看下面錯題的答案和說明，想通了再自己作答一次（會換卷，錯題優先出現）。如果第二次還是沒過，就要先進行小組共學。',
+  retryEighth: '還差一點！第八節不用共學：先仔細看下面錯題的答案和說明，再換一份卷作答一次（錯題優先出現）。',
+  practice: '練習完成！練習不會改變過關狀態，成績會列入紀錄；想再練可以回地圖按「重複練習」或「錯題加強」。',
+  wrong: '錯題加強完成！錯題要「答對原題」又「答對一題同觀念的類題」才會移除；還沒移除的，可以再按「錯題加強」。',
+  prep: '練習完成！現在是「練習中」：這次不計分、不影響過關。可以一直練習，老師切換成「挑戰中」後才開始正式計分（正式第 1 次會用全班共同卷）。',
+  review: '綜合複習完成！答錯的題目會列入各單元的「錯題加強」。',
+};
+const MODE: Record<string, 'solo' | 'helped'> = { '獨立完成': 'solo', '被協助': 'helped', solo: 'solo', helped: 'helped' };
+
+export async function submit(req: Req, me: Me, a: Row) {
+  const s = requireStudent(me, true);
+  const kindOf = (await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) }, { columns: 'kind' }))[0]?.kind;
+  if (!kindOf) fail('找不到這次作答，可能已經交卷了，請重新整理');
+  const practice = isPractice(kindOf);
+  let mode: 'solo' | 'helped' | 'practice' = 'practice', helper = '';
+  if (!practice) {
+    mode = MODE[String(a.mode)] || fail('請選擇「獨立完成」或「被協助」');
+    helper = String(a.helper || '').trim();
+    if (mode === 'helped' && !helper) fail('選擇「被協助」時，請填寫協助者姓名');
+  }
+  // 先把「進行中」刪掉（刪得到才算這次交卷，重複按會在這裡擋下），再寫成績；寫入失敗就放回去
+  const [act] = await req.db.delete('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) });
+  if (!act) fail('這份卷已經交過了，請重新整理');
+  try {
+    return await gradeAndSave(req, s, act, (a.answers || {}) as Row, mode, helper);
+  } catch (e) {
+    await req.db.insert('active_attempts', [act]).catch(() => {});
+    throw e;
+  }
+}
+
+async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: 'solo' | 'helped' | 'practice', helper: string) {
+  const kind = act.kind as Kind, unit = act.unit as string, stage = act.stage as string, no = act.attempt_no as number;
+  const practice = isPractice(kind), rev = kind === 'review', prep = kind === 'prep';
+  const bank = bankWith(req, act), perms = act.option_orders || {}, revealed: string[] = act.revealed || [];
+  const ids: string[] = act.question_ids;
+  const show = canSeeAnswer(act);
+  let correct = 0;
+  const items: Row[] = [], wrong: Row[] = [];
+  for (const id of ids) {
+    const q = bank[id], isRev = revealed.includes(id);
+    const g = gradeOne(q, answers[id], perms[id] || []);
+    const ok = g.correct && !isRev;
+    if (ok) correct++;
+    items.push({
+      attempt_id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, unit: q.unit || unit, stage: q.stage || stage, question_id: id,
+      concept: q.concept, given: g.given, correct_answer: q.form === 'word_bank' ? (q.wordAnswers || []).join('；') : q.answer,
+      is_correct: ok, peeked: isRev, misconception: g.misconception,
+    });
+    if (!ok) {
+      const m = g.misconception ? req.bank.mis[g.misconception] : null;
+      wrong.push({
+        qid: id, stem: q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
+        yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
+        rightAnswer: g.rightText, concept: req.conceptName(q.concept),
+        misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,
+        detail: q.explanation, figs: await qFigs(req, q),
+      });
+    }
+  }
+  const total = ids.length, score = total ? Math.round(correct / total * 100) : 0;
+  const pass = req.passScore(unit, stage), passed = score >= pass;
+  const h = await History.load(req, s.key, false);
+  const priorFails = h.of(unit, stage).filter(x => !isPractice(x.kind) && !x.passed).length;
+  await req.progressOf([s.key]);
+  const current = rev ? undefined : req.statusMap(s.key, unit)[stage as Stage];
+  const next = nextStatus({ kind, passed, mode, priorFails, eighth: s.scene === SCENE.EIGHTH, current }) as Status | '';
+  const attempt = {
+    id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, roster_id: s.rosterId, name: s.name, group_no: s.group, seat: s.seat,
+    unit, stage, attempt_no: no, kind, total, correct, revealed: revealed.length, score, passed, mode, helper: mode === 'helped' ? helper : '',
+    status_after: next, scene: s.scene, scene_class: s.scene === SCENE.ELITE || s.scene === SCENE.SUMMER ? s.sceneCls : '', cls: s.cls, term: termNow(req.now),
+  };
+  await req.db.insert('quest_attempts', [attempt]);
+  await req.db.insert('attempt_items', items);
+  if (!rev && !prep && next) await req.setStatus(s.key, unit, stage, next);
+  const countable = !(practice || rev || !GRADE_SCENES.includes(s.scene));
+  if (countable) h.atts.push({ ...toAttempt({ ...attempt, at: req.iso }) });
+  const message = practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry) : MSG[next];
+  return {
+    unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong,
+    counted: countable ? countedOf(req, h, unit, stage) : null,
+  };
+}
+
+// ---------- 學習紀錄 ----------
+export async function records(req: Req, me: Me) {
+  return recordsOf(req, requireStudent(me, true));
+}
+export async function recordsOf(req: Req, s: Pick<Stu, 'key' | 'cls'>) {
+  const h = await History.load(req, s.key);
+  await req.progressOf([s.key]);
+  const stageAvg: Row[] = [];
+  req.unitsFor(req.gradeOf(s as Stu)).forEach(u => {
+    const sm = req.statusMap(s.key, u);
+    req.stagesOf(u).forEach(st => {
+      const xs = h.of(u, st).map(a => a.score);
+      stageAvg.push({ unit: u, name: req.unitName(u), stage: st, status: sm[st], count: xs.length, avg: avg(xs) });
+    });
+  });
+  const misCount: Record<string, number> = {};
+  const conc: Record<string, { code: string; name: string; total: number; wrong: number }> = {};
+  h.dets.forEach(d => {
+    if (d.misconception) misCount[d.misconception] = (misCount[d.misconception] || 0) + 1;
+    const c = (conc[d.concept] ||= { code: d.concept, name: req.conceptName(d.concept), total: 0, wrong: 0 });
+    c.total++; if (!d.correct) c.wrong++;
+  });
+  const scenes: Record<string, { scene: string; label: string; xs: number[] }> = {};
+  const labelOf = (a: Attempt & { sceneClass: string }) => sceneLabel(a.scene, clsKey(a.sceneClass || a.cls));
+  h.atts.forEach(a => { const k = labelOf(a); (scenes[k] ||= { scene: a.scene, label: k, xs: [] }).xs.push(a.score); });
+  const withData = stageAvg.filter(x => x.count);
+  return {
+    attempts: h.atts.map(a => ({
+      time: a.at, unit: a.unit, name: a.unit === REVIEW_UNIT ? REVIEW_UNIT : req.unitName(a.unit), stage: a.stage, no: a.attemptNo, score: a.score,
+      passed: a.passed, mode: a.mode, helper: a.helper, revealed: a.revealed, scene: labelOf(a), kind: a.kind,
+    })),
+    sceneAvg: Object.values(scenes).map(x => ({ scene: x.scene, label: x.label, count: x.xs.length, avg: avg(x.xs) }))
+      .sort((a, b) => SCENE_ORDER.indexOf(a.scene) - SCENE_ORDER.indexOf(b.scene) || cmpCls(a.label, b.label)),
+    stageAvg,
+    totalAvg: avg(withData.map(x => x.avg)),
+    topMis: Object.entries(misCount).map(([code, count]) => {
+      const m = req.bank.mis[code];
+      return { code, name: m?.name || code, idea: m?.student_idea || '', correct: m?.correct_idea || '', count };
+    }).sort((a, b) => b.count - a.count).slice(0, 6),
+    weakConcepts: Object.values(conc).filter(c => c.wrong).sort((a, b) => b.wrong / b.total - a.wrong / a.total).slice(0, 6),
+  };
+}
+
+// ---------- 本組、共學 ----------
+export async function group(req: Req, me: Me) {
+  const s = requireStudent(me);
+  if (!s.gk) fail('第八節不分組，沒有「本組」頁面');
+  const members = req.groupMembers(s.gk);
+  await req.progressOf(members.map(m => m.key));
+  const units = req.unitsFor(req.gradeOf(s));
+  return {
+    group: s.group, groupLabel: gLabel(s.gk), canCoop: req.isCoopRole(s.role),
+    units: units.map(u => ({ unit: u, name: req.unitName(u), stages: req.stagesOf(u) })),
+    confirm: Object.fromEntries(units.map(u => [u, Object.fromEntries(req.stagesOf(u).map(st => {
+      const ok = members.filter(m => req.isCoopRole(m.role) && req.statusMap(m.key, u)[st] === ST.PASS);
+      return [st, { me: ok.some(m => m.key === s.key), anyone: ok.map(m => m.name) }];
+    }))])),
+    members: members.map(m => ({ name: m.name, seat: m.seat, role: m.role, status: Object.fromEntries(units.map(u => [u, req.statusMap(m.key, u)])) })),
+  };
+}
+
+/** 解鎖某組某關所有待共學的組員並留紀錄（老師確認也用這個） */
+export async function unlockCoop(req: Req, gk: string, unit: string, stage: Stage, byKey: string, byName: string) {
+  const members = req.groupMembers(gk);
+  await req.progressOf(members.map(m => m.key));
+  const names: string[] = [];
+  for (const m of members) {
+    if (req.statusMap(m.key, unit)[stage] === ST.COOP) { await req.setStatus(m.key, unit, stage, ST.RETRY); names.push(m.name); }
+  }
+  if (!names.length) fail(gLabel(gk) + '在「' + stageName(stage) + '」沒有需要共學的組員');
+  const g = gk.split('|');
+  await req.db.insert('coop_logs', [{
+    org_id: req.orgId, at: req.iso, group_key: gk, unit, stage, confirmer_key: byKey, confirmer_name: byName,
+    unlocked: names.length, unlocked_names: names.join('、'), scene: g[0], scene_class: g[1] || '',
+  }]);
+  return names;
+}
+export async function coopDone(req: Req, me: Me, a: Row) {
+  const s = requireStudent(me);
+  const unit = String(a.unit), stage = String(a.stage) as Stage;
+  if (!s.gk) fail('第八節不分組，不用共學');
+  if (!req.isCoopRole(s.role)) fail('只有' + (req.cfg['共學確認角色'] || '組長') + '可以按「本組共學完成」');
+  await req.progressOf([s.key]);
+  if (req.statusMap(s.key, unit)[stage] !== ST.PASS) fail('你還沒通過「' + stageName(stage) + '」，要自己先過關才能確認共學；這一關的共學請老師確認');
+  const names = await unlockCoop(req, s.gk, unit, stage, s.key, s.name);
+  return { count: names.length, names };
+}
+
+export { UserError };

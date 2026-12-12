@@ -1,0 +1,41 @@
+// API 回傳形狀（只列畫面用到的欄位；來源見 supabase/functions/api/student.ts、teacher.ts）
+export interface Student {
+  key: string; rosterId: string; cls: string; seat: string; name: string; scene: string; sceneCls: string; sceneLabel: string;
+  group: string; role: string; gk: string; needGroup: boolean;
+}
+export interface StageInfo {
+  stage: string; status: string; pass: number; attempts: number; practices: number; wrongCount: number; wrongExam: number; wrongReview: number;
+  activeKind: string; inProgress: boolean; best: number | null; avg: number | null; counted: { score: number; passed: boolean; rule?: string } | null;
+  coopBy: string[]; homeBlocked: boolean; prep: boolean;
+}
+export interface UnitInfo { unit: string; name: string; done: boolean | null; stages: StageInfo[] }
+export interface InitData {
+  me: { email: string; isTeacher: boolean; impersonating: boolean; teacherName: string; student: Student | null };
+  term: string;
+  pending?: { cls: string; seat: string; name: string };
+  graduated?: string;
+  bind?: { cls: string; seats: string[] }[];
+  roles?: string[]; groupMax?: number; period?: string; eighthSkip?: boolean;
+  units?: UnitInfo[];
+  review?: { active: string; units: { unit: string; name: string; passed: string[] }[] };
+  live?: { liveId: string; unit: string } | null;
+  groupMates?: string[]; canCoop?: boolean;
+  coopTodo?: { unit: string; name: string; stage: string; n: number }[];
+}
+export interface PaperItem {
+  qid: string; form: 'single' | 'numeric' | 'word_bank' | 'short'; stem: string; src: string; stemImgs: string[]; groupText: string; groupImgs: string[];
+  options: { text: string; imgs: string[] }[]; chips?: string[]; segs?: string[];
+}
+export interface RevealInfo { hint?: boolean; answer?: string; detail?: string; concept: string; figs: string[] }
+export interface Paper {
+  attemptId: string; unit: string; unitName: string; stage: string; attemptNo: number; kind: string; practice: boolean;
+  canReveal: boolean; canHint: boolean; revealed: Record<string, RevealInfo>; eighth: boolean; failsBefore: number;
+  items: PaperItem[]; images: Record<string, string>; passScore: number;
+}
+export interface Mis { code: string; name: string; idea: string; correct: string }
+export interface SubmitResult {
+  unit: string; stage: string; attemptNo: number; score: number; correct: number; total: number; pass: number; passed: boolean;
+  practice: boolean; kind: string; status: string; message: string; counted: { score: number; passed: boolean; rule?: string } | null;
+  wrong: { qid: string; stem: string; src: string; groupText: string; revealed: boolean; yourAnswer: string; rightAnswer: string; concept: string; misconception: Mis | null; detail: string; figs: string[] }[];
+}
+export interface ViewOpt { key: string; label: string }

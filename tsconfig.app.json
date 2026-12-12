@@ -22,5 +22,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "supabase/functions/_shared/core", "tests"]
+  "include": ["src", "supabase/functions/_shared", "supabase/functions/api", "scripts", "tests"],
+  "exclude": ["supabase/functions/api/index.ts"]
 }

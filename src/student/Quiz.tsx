@@ -1,0 +1,233 @@
+// 作答頁（單選、數值、詞庫填空、看答案／看提示）與交卷結果（詳解、迷思概念）
+import { useEffect, useState } from 'react';
+import { call } from '../api.ts';
+import type { Paper, PaperItem, RevealInfo, SubmitResult } from '../types.ts';
+import { Btn, Card, Figs, Imgs, Input, Modal, Muted, cx, errMsg, stageName, useUi } from '../ui.tsx';
+
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const KIND_LABEL: Record<string, string> = { practice: '重複練習', wrong: '錯題加強', review: '綜合複習', prep: '練習時間（不計分、不影響過關）' };
+const KIND_NOTE: Record<string, string> = {
+  prep: '現在是老師開放的「練習中」：這份卷不計分、不影響過關，也不算闖關次數；題目不會和正式挑戰的共同卷重複。',
+  wrong: '錯題加強：出你還沒消除的錯題和同觀念的類題。錯題要「答對原題」又「答對一題同觀念的類題」才會移除。',
+  practice: '重複練習：不會改變過關狀態，成績會列入紀錄。',
+  review: '綜合複習：只出你已過關階段的題目，答錯的會列入各單元的錯題加強。',
+};
+
+type Ans = Record<string, unknown>;
+const isAnswered = (it: PaperItem, v: unknown) =>
+  it.form === 'word_bank' ? Array.isArray(v) && v.some(Boolean) : v !== undefined && v !== null && String(v).trim() !== '';
+
+export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: SubmitResult) => void; onLeave: () => void }) {
+  const { ask, toast } = useUi();
+  const store = 'ans:' + paper.attemptId;
+  const [ans, setAns] = useState<Ans>(() => { try { return JSON.parse(localStorage.getItem(store) || '{}'); } catch { return {}; } });
+  const [revealed, setRevealed] = useState<Record<string, RevealInfo>>(paper.revealed || {});
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { localStorage.setItem(store, JSON.stringify(ans)); }, [ans, store]);
+  const set = (qid: string, v: unknown) => setAns(a => ({ ...a, [qid]: v }));
+  const done = paper.items.filter(it => isAnswered(it, ans[it.qid])).length;
+  const total = paper.items.length;
+
+  const reveal = async (it: PaperItem) => {
+    const what = paper.canReveal ? '看答案' : '看提示';
+    if (!(await ask(<>確定要{what}嗎？<b>看過{paper.canReveal ? '答案' : '提示'}的題目這次不計分</b>。</>, what))) return;
+    try { const r = await call<RevealInfo>('reveal', { attemptId: paper.attemptId, qid: it.qid }); setRevealed(x => ({ ...x, [it.qid]: r })); } catch (e) { toast(errMsg(e)); }
+  };
+  const submit = async (mode?: string, helper?: string) => {
+    setBusy(true);
+    try {
+      const r = await call<SubmitResult>('submit', { attemptId: paper.attemptId, answers: ans, mode, helper });
+      localStorage.removeItem(store);
+      onDone(r);
+    } catch (e) { toast(errMsg(e)); setBusy(false); }
+  };
+  const tryFinish = async () => {
+    const left = total - done;
+    if (left && !(await ask(`還有 ${left} 題沒作答，沒作答的算答錯。確定要交卷嗎？`, '交卷'))) return;
+    if (paper.practice) { if (left || (await ask('確定要交卷嗎？', '交卷'))) submit(); }
+    else setSubmitOpen(true);
+  };
+
+  return (
+    <div className="pb-28">
+      <Card>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <b className="text-lg">{paper.unitName}・{stageName(paper.stage)}</b>
+          <span className="text-muted">{paper.practice ? KIND_LABEL[paper.kind] || '練習' : `第 ${paper.attemptNo} 次作答${paper.kind === 'A' ? '（全班共同卷）' : ''}`}</span>
+        </div>
+        {paper.practice ? <Muted className="mt-1">{KIND_NOTE[paper.kind]}</Muted>
+          : <Muted className="mt-1">及格 {paper.passScore} 分。{paper.canReveal ? '第 1 次作答可以看答案，但看過答案的題目不計分。' : '重新作答只能看提示（看過提示的題目不計分）。'}
+            {paper.failsBefore > 0 && !paper.eighth && ' 這一關已經有沒過的紀錄，這次再沒過就要先進行小組共學。'}</Muted>}
+      </Card>
+      <Card>
+        {paper.items.map((it, i) => (
+          <Item key={it.qid} no={i + 1} it={it} images={paper.images} value={ans[it.qid]} onChange={v => set(it.qid, v)}
+            revealed={revealed[it.qid]} canReveal={paper.canReveal} canHint={paper.canHint} onReveal={() => reveal(it)} />
+        ))}
+      </Card>
+
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 pt-3 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-3">
+          <Btn kind="plain" small onClick={onLeave}>離開</Btn>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm text-muted">已作答 {done} / {total}</div>
+            <div className="h-2 overflow-hidden rounded bg-slate-200"><div className="h-full bg-brand" style={{ width: (total ? done / total * 100 : 0) + '%' }} /></div>
+          </div>
+          <Btn disabled={busy} onClick={tryFinish}>交卷</Btn>
+        </div>
+      </div>
+
+      {submitOpen && <SubmitModal busy={busy} onClose={() => setSubmitOpen(false)} onSubmit={submit} />}
+    </div>
+  );
+}
+
+function SubmitModal({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (mode: string, helper: string) => void }) {
+  const [mode, setMode] = useState('');
+  const [helper, setHelper] = useState('');
+  return (
+    <Modal title="交卷前請選擇" onClose={onClose} footer={<>
+      <Btn kind="plain" onClick={onClose}>再檢查一下</Btn>
+      <Btn disabled={busy || !mode || (mode === '被協助' && !helper.trim())} onClick={() => onSubmit(mode, helper)}>確定交卷</Btn>
+    </>}>
+      <p className="mb-3">這次是自己完成的，還是有人協助？（被協助就算達標，也要再獨立完成一次才算過關）</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {['獨立完成', '被協助'].map(m => (
+          <button key={m} type="button" onClick={() => setMode(m)}
+            className={cx('min-h-14 rounded-xl border-2 px-3 text-lg', mode === m ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-line')}>{m}</button>
+        ))}
+      </div>
+      {mode === '被協助' && <div className="mt-3"><Input placeholder="協助者姓名" value={helper} onChange={e => setHelper(e.target.value)} autoFocus /></div>}
+    </Modal>
+  );
+}
+
+function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, onReveal }: {
+  no: number; it: PaperItem; images: Record<string, string>; value: unknown; onChange: (v: unknown) => void;
+  revealed?: RevealInfo; canReveal: boolean; canHint: boolean; onReveal: () => void;
+}) {
+  return (
+    <div className="border-t border-line pt-4 mt-4 first:mt-0 first:border-0 first:pt-0">
+      {(it.groupText || it.groupImgs?.length) ? (
+        <div className="stem mb-3 rounded-xl bg-indigo-50 px-3 py-2.5">{it.groupText}<Imgs names={it.groupImgs} map={images} className="mt-1" /></div>
+      ) : null}
+      <div className="stem">
+        <span className="mr-1.5 inline-block rounded-lg bg-brand-soft px-2 font-bold text-brand">{no}</span>
+        {it.src && <span className="mr-1.5 inline-block rounded-lg border border-amber-300 bg-amber-50 px-1.5 text-[13px] font-bold text-amber-800">{it.src}</span>}
+        {it.form === 'word_bank' ? <WordBank it={it} value={value} onChange={onChange} /> : it.stem}
+      </div>
+      <Imgs names={it.stemImgs} map={images} className="mt-2" />
+      {it.form === 'single' && (
+        <div className="mt-2 grid gap-2">
+          {it.options.map((o, i) => {
+            const on = value === i;
+            return (
+              <button key={i} type="button" onClick={() => onChange(i)}
+                className={cx('flex min-h-12 items-start gap-3 rounded-xl border-2 p-3 text-left leading-relaxed', on ? 'border-brand bg-brand-soft' : 'border-line hover:bg-slate-50')}>
+                <span className={cx('grid h-7 w-7 flex-none place-items-center rounded-full border-2 text-sm font-bold', on ? 'border-brand bg-brand text-white' : 'border-slate-300')}>{LETTERS[i]}</span>
+                <span className="min-w-0 flex-1">{o.text}<Imgs names={o.imgs} map={images} className="mt-1" /></span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {it.form === 'numeric' && (
+        <div className="mt-2 flex items-center gap-2">
+          <Input inputMode="decimal" className="max-w-56" placeholder="填數字" value={String(value ?? '')} onChange={e => onChange(e.target.value)} />
+        </div>
+      )}
+      {it.form === 'short' && <Input className="mt-2" placeholder="填答案" value={String(value ?? '')} onChange={e => onChange(e.target.value)} />}
+      <div className="mt-2">
+        {revealed ? <RevealBox r={revealed} />
+          : (canReveal || canHint) && <Btn small kind="plain" onClick={onReveal}>{canReveal ? '看答案（這題不計分）' : '💡 看提示（這題不計分）'}</Btn>}
+      </div>
+    </div>
+  );
+}
+
+/** 詞庫填空：點空格選位置，再點下面的詞；點已填的空格可以清除 */
+function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onChange: (v: unknown) => void }) {
+  const segs = it.segs || [it.stem];
+  const n = segs.length - 1;
+  const arr: string[] = Array.isArray(value) ? [...value] as string[] : Array(n).fill('');
+  const [cur, setCur] = useState(0);
+  const pick = (w: string) => {
+    const at = cur < n ? cur : arr.findIndex(x => !x);
+    if (at < 0) return;
+    arr[at] = w;
+    onChange(arr);
+    const next = arr.findIndex((x, i) => !x && i > at);
+    setCur(next >= 0 ? next : arr.findIndex(x => !x));
+  };
+  const tapBlank = (i: number) => {
+    if (cur === i && arr[i]) { arr[i] = ''; onChange(arr); }
+    setCur(i);
+  };
+  return <>
+    {segs.map((s, i) => (
+      <span key={i}>{s}{i < n && (
+        <button type="button" onClick={() => tapBlank(i)}
+          className={cx('mx-1 my-0.5 inline-block min-w-[4.5em] rounded-md border-b-[3px] border-st-ready bg-blue-50 px-2.5 text-center font-bold text-brand',
+            !arr[i] && 'font-normal text-slate-400', cur === i && 'outline outline-[3px] outline-amber-400')}>
+          {arr[i] || `（${i + 1}）`}
+        </button>
+      )}</span>
+    ))}
+    <span className="mt-3 flex flex-wrap gap-2">
+      {(it.chips || []).map(w => (
+        <button key={w} type="button" onClick={() => pick(w)}
+          className={cx('min-h-11 rounded-full border-2 border-st-ready px-4 text-brand', arr.includes(w) ? 'bg-blue-50 opacity-60' : 'bg-white')}>{w}</button>
+      ))}
+    </span>
+  </>;
+}
+
+function RevealBox({ r }: { r: RevealInfo }) {
+  return (
+    <div className="rounded-xl bg-amber-50 px-3 py-2.5 leading-relaxed">
+      {r.hint ? <><b>💡 提示：</b>這題的觀念是「{r.concept}」{!r.figs?.length && '（想一想課本這個觀念的重點）'}</>
+        : <><b>答案：{r.answer}</b><div className="stem mt-1">{r.detail}</div>{r.concept && <Muted>觀念：{r.concept}</Muted>}</>}
+      <Figs urls={r.figs} />
+    </div>
+  );
+}
+
+export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => void; onAgain: () => void }) {
+  const again = r.kind !== 'review' && (r.practice || r.status === '可再作答' || r.status === '待獨立作答');
+  return <>
+    <Card>
+      <div className="text-muted">{r.unit === '綜合複習' ? '綜合複習' : stageName(r.stage)}・{r.practice ? KIND_LABEL[r.kind] || '練習' : `第 ${r.attemptNo} 次作答`}</div>
+      <div className={cx('text-6xl font-extrabold', r.passed ? 'text-st-pass' : 'text-bad')}>{r.score}<span className="text-2xl"> 分</span></div>
+      <div className="text-muted">答對 {r.correct} / {r.total} 題・及格 {r.pass} 分{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
+      {r.counted && <p className="mt-1">這一關採計 <b>{r.counted.score}</b> 分{r.counted.passed ? '' : '（暫定）'}{r.counted.rule ? <span className="text-sm text-muted">（{r.counted.rule}）</span> : null}</p>}
+      <p className="mt-3 rounded-xl bg-slate-50 p-3 leading-relaxed">{r.message}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Btn onClick={onBack}>回闖關地圖</Btn>
+        {again && <Btn kind="ghost" onClick={onAgain}>{r.practice ? '再練一次' : '再作答一次'}</Btn>}
+      </div>
+    </Card>
+    {r.wrong.length > 0 && (
+      <Card title={`需要再想一想的題目（${r.wrong.length} 題）`}>
+        {r.wrong.map(w => (
+          <div key={w.qid} className="my-3 rounded-r-xl border-l-4 border-bad bg-red-50/40 px-3 py-2 leading-relaxed">
+            {w.groupText && <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]">{w.groupText}</div>}
+            <div className="stem">{w.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-xs font-bold text-amber-800">{w.src}</span>}{w.stem}</div>
+            <div className="mt-1">你的答案：<span className="text-bad">{w.yourAnswer}</span></div>
+            <div>正確答案：<b className="text-st-pass">{w.rightAnswer}</b></div>
+            {w.misconception && (
+              <div className="mt-1.5 rounded-lg bg-red-100/70 px-2.5 py-2 text-[15px]">
+                <b>可能的迷思：{w.misconception.name}</b>
+                {w.misconception.idea && <div>你可能以為：{w.misconception.idea}</div>}
+                {w.misconception.correct && <div>正確觀念：{w.misconception.correct}</div>}
+              </div>
+            )}
+            {w.detail && <div className="stem mt-1.5 text-[15px]"><b>詳解：</b>{w.detail}</div>}
+            {w.concept && <Muted>觀念：{w.concept}</Muted>}
+            <Figs urls={w.figs} />
+          </div>
+        ))}
+      </Card>
+    )}
+  </>;
+}

@@ -1,0 +1,6 @@
+# Supabase CLI 設定（只列和預設不同的部分）
+project_id = "pgwpmbskbrjbibiuaqnd"
+
+[functions.api]
+# API 自己用 admin.auth.getUser() 驗證登入（新版金鑰的 JWT 不一定能被閘道驗證）
+verify_jwt = false
