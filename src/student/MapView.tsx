@@ -1,6 +1,6 @@
-// 闖關地圖：選單元 → 5 關（L1～L5）狀態與按鈕；綜合複習；本組待共學提醒
+// 闖關地圖：選單元 → 5 關（L1～L5）或大單元複習 3 關（R1～R3）狀態與按鈕；綜合複習；本組待共學提醒
 import { useEffect, useState } from 'react';
-import { STAGES } from '../../supabase/functions/_shared/core/types.ts';
+import { REVIEW_STAGES, STAGES } from '../../supabase/functions/_shared/core/types.ts';
 import type { InitData, StageInfo, UnitInfo } from '../types.ts';
 import { Btn, Card, Chip, Muted, Select, cx, stBg, stageName } from '../ui.tsx';
 
@@ -32,7 +32,7 @@ export function MapView({ init, onStart, onReview, onCoop }: {
 
     <Card>
       <div className="flex flex-wrap items-center gap-2">
-        <Select className="min-w-0 flex-1" value={unit} onChange={setUnit} options={units.map(x => ({ value: x.unit, label: x.name }))} />
+        <Select className="min-w-0 flex-1" value={unit} onChange={setUnit} options={units.map(x => ({ value: x.unit, label: (x.kind === 'review' ? '📘 大單元複習：' : '') + x.name }))} />
         <Btn small kind="plain" onClick={() => setShowAll(v => !v)}>{showAll ? '收起總覽' : '全部單元總覽'}</Btn>
       </div>
       {showAll && <Overview units={units} current={unit} pick={x => { setUnit(x); setShowAll(false); }} />}
@@ -50,9 +50,9 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
       {units.map(u => (
         <button key={u.unit} type="button" onClick={() => pick(u.unit)}
           className={cx('flex min-h-11 items-center gap-3 rounded-xl px-3 text-left', u.unit === current ? 'bg-brand-soft' : 'hover:bg-slate-50')}>
-          <span className="min-w-0 flex-1 truncate">{u.name}</span>
+          <span className="min-w-0 flex-1 truncate">{u.kind === 'review' && '📘 '}{u.name}</span>
           <span className="flex gap-1">
-            {STAGES.map(st => { const s = u.stages.find(x => x.stage === st); return <span key={st} title={s ? stageName(st) + '：' + s.status : ''} className={cx('h-3.5 w-3.5 rounded-full', s ? stBg(s.status) : 'bg-transparent')} />; })}
+            {(u.kind === 'review' ? REVIEW_STAGES : STAGES).map(st => { const s = u.stages.find(x => x.stage === st); return <span key={st} title={s ? stageName(st) + '：' + s.status : ''} className={cx('h-3.5 w-3.5 rounded-full', s ? stBg(s.status) : 'bg-transparent')} />; })}
           </span>
         </button>
       ))}
@@ -61,6 +61,14 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
 }
 
 function UnitCard({ u, init, onStart }: { u: UnitInfo; init: InitData; onStart: (unit: string, stage: string, kind?: string) => void }) {
+  if (u.kind === 'review') return (
+    <Card title={<>📘 大單元複習：{u.name}</>}>
+      <Muted className="mb-3">範圍：{u.members?.join('、')}。闖關順序：觀念總整理（各節的基礎、理解題）→ 跨節混合（各節的應用、實驗題混在一起）{u.stages.some(s => s.stage === 'R3') ? ' → 整合題組（跨節整合題）' : ''}。答錯的題目會告訴你出自哪一節，可以回那一節看觀念。成績另外記成「複習成績」。</Muted>
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
+        {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} />)}
+      </div>
+    </Card>
+  );
   return (
     <Card title={<>{u.name}{u.done === true && <span className="ml-2 text-sm font-normal text-st-pass">✓ 老師已上完</span>}{u.done === false && <span className="ml-2 text-sm font-normal text-muted">（課前自學：在家只能做前兩關）</span>}</>}>
       <Muted className="mb-3">闖關順序：基礎概念 → 概念理解 → 知識應用 → 實驗與數據 → 綜合探究（有些單元沒有實驗與數據）。每一關達到及格分數並「獨立完成」才算過關；已過關的關卡可以重複練習、錯題加強。</Muted>
@@ -119,7 +127,7 @@ function ReviewCard({ init, onReview }: { init: InitData; onReview: (units: stri
   const avail = rv.units.filter(u => u.passed.length);
   return (
     <Card title="📚 綜合複習">
-      <Muted>可以選幾個單元一起複習；只會出你「已過關」階段的題目。成績會列入紀錄，答錯的題目會列入各單元的「錯題加強」。</Muted>
+      <Muted>可以自己選幾個單元一起練習；只會出你「已過關」階段的題目。這是自由練習、不計分，答錯的題目會列入各單元的「錯題加強」。</Muted>
       {rv.active
         ? <Btn className="mt-3" onClick={() => onReview([], '', 0)}>繼續綜合複習（{rv.active}）</Btn>
         : !avail.length ? <Muted className="mt-3">還沒有已過關的階段，先去闖關吧！</Muted>

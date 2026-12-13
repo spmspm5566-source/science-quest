@@ -1,8 +1,8 @@
 // 每次請求的共用資料：設定、題庫（記憶體快取）、身分、場合（舊版 config_、bank_、me_、sceneOf_、studentOf_）
 import type { Db, Row } from '../_shared/db.ts';
 import {
-  type BankConfig, type Question, type Stage, type Status, type Template, type Scene,
-  STAGES, ST, prepareBank, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
+  type BankConfig, type Question, type ReviewUnit, type Stage, type Status, type Template, type Scene, type UnitKind,
+  REVIEW_STAGES, STAGES, ST, expandReviews, prepareBank, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
 } from '../_shared/core/index.ts';
 
 export class UserError extends Error {}
@@ -14,6 +14,7 @@ export const DEFAULT_CONFIG: Record<string, string> = {
   '本節課有效時數': '3', '組別上限': '10', '上課日': '一二三四五', '在校時段': '08:00-17:00', '實驗關': '是', '實驗關最少題數': '5',
   '段考日期': '', '詞庫填空': '是', '複習考日期': '', '段考加權期': '14,2', '複習考加權期': '14,7', '暑期輔導期間': '07-01~08-31',
   '第八節可跳過待共學': '是', '平時成績保底': '70,76,82,88,92', '平時成績級距': '5,5,5,3,8', '表現權重': '1.5,2.5,3,3,3',
+  '複習成績保底': '70,80,90', '複習成績級距': '9,9,10', '複習表現權重': '2,3,3',
   '光譜門檻': '65,70,72,75,75', '光譜最少題數': '10', '光譜關鍵錯題數': '5', '光譜採計天數': '60',
   '名單學年度': '',   // 系統自動填，每年 7/1 起第一次打開時升年級
 };
@@ -29,10 +30,10 @@ export const keyWindows = (cfg: Cfg) => ({
 });
 
 // ---------- 題庫快取（同一個 Edge Function 執行個體重複使用，5 分鐘重讀一次） ----------
-export interface UnitRow { code: string; name: string; display_name: string; grade: number; ord: number }
+export interface UnitRow { code: string; name: string; display_name: string; grade: number; ord: number; kind?: UnitKind; subject?: string }
 export interface StageRow { org_id: string | null; unit: string; stage: Stage; ord: number; pass_score: number | null; per_paper: number | null; open: boolean }
 export interface BankData {
-  raw: Question[]; units: UnitRow[]; stageRows: StageRow[]; templates: Template[];
+  raw: Question[]; units: UnitRow[]; stageRows: StageRow[]; templates: Template[]; reviews: ReviewUnit[];
   concepts: Record<string, { name: string; figures: string[] }>;
   mis: Record<string, { name: string; student_idea: string; correct_idea: string }>;
 }
@@ -46,21 +47,24 @@ export function rowToQuestion(r: Row): Question {
     stemImages: r.stem_images || [], groupText: r.group_text || '', groupImages: r.group_images || [], options: r.options || [],
     answer: r.answer || '', tolerance: Number(r.tolerance) || 0, explanation: r.explanation || '', explanationImages: r.explanation_images || [],
     dupGroup: r.dup_group || '', autoPaper: !!r.auto_paper, sourceType: r.source_type || '', sourceName: r.source_name || '',
-    year: r.year || '', adapted: !!r.adapted, note: r.note || '',
+    year: r.year || '', adapted: !!r.adapted, note: r.note || '', concepts: r.concepts?.length ? r.concepts : undefined,
   };
 }
 
 async function loadBankData(db: Db): Promise<BankData> {
-  const [qs, units, stageRows, tpls, concepts, mis] = await Promise.all([
+  const [qs, units, stageRows, tpls, concepts, mis, rm] = await Promise.all([
     db.select('questions', { status: 'PUBLISHED' }, { order: [['id', 'asc']] }),
     db.select<UnitRow>('units', {}, { order: [['ord', 'asc']] }),
     db.select<StageRow>('unit_stages'),
     db.select('question_templates', { open: true }),
     db.select('concepts'),
     db.select('misconceptions'),
+    db.select('review_members', {}, { order: [['ord', 'asc']] }),
   ]);
+  const reviews: Record<string, string[]> = {};
+  rm.forEach(r => (reviews[r.review] ||= []).push(r.member));
   return {
-    raw: qs.map(rowToQuestion), units, stageRows,
+    raw: qs.map(rowToQuestion), units, stageRows, reviews: Object.entries(reviews).map(([code, members]) => ({ code, members })),
     templates: tpls.map(t => ({ id: t.id, unit: t.unit, concept: t.concept, type: t.type, context: t.context, constant: Number(t.constant) || 1, vars: t.vars || [], formulaNote: t.formula_note || '' })),
     concepts: Object.fromEntries(concepts.map(c => [c.code, { name: c.name, figures: c.figures || [] }])),
     mis: Object.fromEntries(mis.map(m => [m.code, m])),
@@ -72,7 +76,7 @@ export async function bankFor(db: Db, cfg: Cfg, now: number) {
   const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] !== '否', expMin: num(cfg, '實驗關最少題數') };
   const key = JSON.stringify(bc);
   if (!bankCache.prepared[key]) {
-    const bank = prepareBank(bankCache.data.raw, bc);
+    const bank = expandReviews(prepareBank(bankCache.data.raw, bc), bankCache.data.reviews);
     bankCache.prepared[key] = { bank, byId: Object.fromEntries(bank.map(q => [q.id, q])) };
   }
   return { ...bankCache.data, ...bankCache.prepared[key] };
@@ -172,10 +176,18 @@ export class Req {
     const rows = this.bank.stageRows.filter(r => r.unit === unit && r.stage === stage);
     return rows.find(r => r.org_id === this.orgId) || rows.find(r => r.org_id === null);
   }
-  /** 開放中、而且有可自動組卷題目的關卡（依 L1～L5 順序） */
+  /** 開放中、而且有可自動組卷題目的關卡（初學單元 L1～L5、大單元複習 R1～R3） */
   stagesOf(unit: string): Stage[] {
-    return (this.memo['st:' + unit] ||= STAGES.filter(s => pool(this.bank.bank, unit, s).length && this.stageRow(unit, s)?.open !== false));
+    return (this.memo['st:' + unit] ||= this.allStagesOf(unit).filter(s => this.stageRow(unit, s)?.open !== false));
   }
+  /** 有題目的關卡（不管開放與否） */
+  allStagesOf(unit: string): Stage[] {
+    const list: readonly Stage[] = this.isReview(unit) ? REVIEW_STAGES : STAGES;
+    return (this.memo['all:' + unit] ||= list.filter(s => pool(this.bank.bank, unit, s).length));
+  }
+  unitKind(unit: string): UnitKind { return this.bank.units.find(u => u.code === unit)?.kind || 'lesson'; }
+  isReview(unit: string) { return this.unitKind(unit) === 'review'; }
+  reviewMembers(unit: string) { return this.bank.reviews.find(r => r.code === unit)?.members || []; }
   passScore(unit: string, stage: string) { return this.stageRow(unit, stage as Stage)?.pass_score || num(this.cfg, '預設及格分數'); }
   perPaper(unit: string, stage: Stage) { return this.stageRow(unit, stage)?.per_paper || num(this.cfg, '每卷題數'); }
   unitGrade(unit: string) { return this.bank.units.find(u => u.code === unit)?.grade || 0; }
@@ -279,7 +291,7 @@ export class Req {
     return this.unitDone(s.cls, unit) || (!!s.elite && this.unitDone(s.elite, unit));
   }
   homeBlock(s: Stu, unit: string, stage: Stage) {
-    if (!this.atHome(s) || PRE_STAGES.includes(stage) || this.homeDone(s, unit)) return '';
+    if (!this.atHome(s) || PRE_STAGES.includes(stage) || this.isReview(unit) || this.homeDone(s, unit)) return '';
     return '「' + this.unitName(unit) + '」老師還沒上完，在家只能先做基礎概念和概念理解（課前自學）；老師上完這個單元後，在家才可以寫後面的關卡';
   }
   prepOn(s: Stu, unit: string, stage: string) {

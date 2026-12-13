@@ -84,11 +84,13 @@ function answerText(q: Question, perm: number[]) {
   return LETTERS[perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer.trim()))] || q.answer;
 }
 async function revealInfo(req: Req, q: Question, perm: number[]) {
-  return { answer: answerText(q, perm), detail: q.explanation || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q) };
+  return { answer: answerText(q, perm), detail: q.explanation || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q), from: fromOf(req, q) };
 }
 async function hintInfo(req: Req, q: Question) {
-  return { hint: true, concept: req.conceptName(q.concept), figs: await conceptFigs(req, q.concept) };
+  return { hint: true, concept: req.conceptName(q.concept), figs: await conceptFigs(req, q.concept), from: fromOf(req, q) };
 }
+/** 大單元複習的題目出自哪一節（答錯時提示「回 7-2 看觀念」） */
+const fromOf = (req: Req, q: Question) => (q.origUnit ? req.unitName(q.origUnit) : '');
 /** 第 1 次與練習可以看答案；重新作答只能看提示 */
 const canSeeAnswer = (act: Active) => act.attempt_no === 1 || isPractice(act.kind);
 
@@ -177,6 +179,7 @@ export async function init(req: Req, me: Me, real: string) {
     const sm = req.statusMap(s.key, u);
     return {
       unit: u, name: req.unitName(u), done: req.atHome(s) ? req.homeDone(s, u) : null,
+      kind: req.unitKind(u), members: req.reviewMembers(u).map(m => req.unitName(m)),
       stages: req.stagesOf(u).map(st => {
         const mine = h.of(u, st), act = active.find(a => a.unit === u && a.stage === st);
         const wi = sm[st] === ST.PASS ? wrongOf(req, h, u, st) : [];
@@ -193,7 +196,7 @@ export async function init(req: Req, me: Me, real: string) {
     };
   });
   const ra = active.find(a => a.kind === 'review');
-  out.review = { active: ra ? ra.stage : '', units: out.units.map((u: Row) => ({ unit: u.unit, name: u.name, passed: u.stages.filter((x: Row) => x.status === ST.PASS).map((x: Row) => x.stage) })) };
+  out.review = { active: ra ? ra.stage : '', units: out.units.filter((u: Row) => u.kind !== 'review').map((u: Row) => ({ unit: u.unit, name: u.name, passed: u.stages.filter((x: Row) => x.status === ST.PASS).map((x: Row) => x.stage) })) };
   out.live = null;   // 課堂練習在老師端完成後加入
   out.groupMates = mates.filter(m => m.key !== s.key).map(m => m.name);
   out.canCoop = canCoop;
@@ -338,7 +341,7 @@ export async function review(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const [old] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, kind: 'review' });
   if (old) return paperView(req, old, s);
-  const all = req.unitsFor(req.gradeOf(s));
+  const all = req.unitsFor(req.gradeOf(s)).filter(u => !req.isReview(u));
   const units = ((a.units || []) as unknown[]).map(String).filter(u => all.includes(u));
   if (!units.length) fail('請至少選一個單元');
   const stage = String(a.stage || '全部');
@@ -428,7 +431,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
       wrong.push({
         qid: id, stem: q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
         yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
-        rightAnswer: g.rightText, concept: req.conceptName(q.concept),
+        rightAnswer: g.rightText, concept: req.conceptName(q.concept), from: fromOf(req, q),
         misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,
         detail: q.explanation, figs: await qFigs(req, q),
       });

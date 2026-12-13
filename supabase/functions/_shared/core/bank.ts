@@ -1,6 +1,6 @@
 // 題庫執行時整理：詞庫填空題、實驗關（舊版 wordify_、expStage_、wordChips_）
-import type { Question, Stage } from './types.ts';
-import { EXP_STAGE } from './types.ts';
+import type { Question, ReviewUnit, Stage } from './types.ts';
+import { EXP_STAGE, REVIEW_FROM, isReviewStage } from './types.ts';
 import { autoOK } from './options.ts';
 import { shuffle, unique } from './util.ts';
 
@@ -27,7 +27,8 @@ export function wordParts(q: Question): string[] | null {
   return parts;
 }
 
-const isExpQ = (q: Question) => q.types.some(t => /實驗/.test(t));
+/** 實驗題（大單元複習的題目不移關卡） */
+const isExpQ = (q: Question) => !isReviewStage(q.stage) && q.types.some(t => /實驗/.test(t));
 
 /** 載入題庫後呼叫一次：詞庫題轉換＋實驗題移到 L4。回傳新陣列，不改原資料。 */
 export function prepareBank(rows: Question[], cfg: BankConfig = DEFAULT_BANK_CONFIG): Question[] {
@@ -36,11 +37,45 @@ export function prepareBank(rows: Question[], cfg: BankConfig = DEFAULT_BANK_CON
     const p = wordParts(q);
     if (p) { q.form = 'word_bank'; q.wordAnswers = p; q.autoPaper = true; }
   });
+  // 找不到干擾詞卡（詞卡＝答案，例如 0703H-228）就不當詞庫題，維持原本的簡答、不自動組卷
+  if (cfg.wordBank) out.forEach((q, i) => {
+    if (q.form !== 'word_bank' || rows[i].form === 'word_bank') return;
+    if (wordChips(q, out).length <= unique(q.wordAnswers!).length) {
+      q.form = rows[i].form; q.wordAnswers = undefined; q.autoPaper = rows[i].autoPaper;
+    }
+  });
   if (cfg.expStage) {
     const n: Record<string, number> = {};
     out.forEach(q => { if (isExpQ(q) && autoOK(q)) n[q.unit] = (n[q.unit] || 0) + 1; });
     out.forEach(q => { if (isExpQ(q) && q.stage !== EXP_STAGE && (n[q.unit] || 0) >= cfg.expMin) q.stage = EXP_STAGE; });
   }
+  return out;
+}
+
+/** 大單元複習引用題的 ID：大單元代碼~原題 ID */
+export const REVIEW_SEP = '~';
+export const origId = (id: string) => (id.includes(REVIEW_SEP) ? id.slice(id.indexOf(REVIEW_SEP) + 1) : id);
+
+/**
+ * 大單元複習：把成員單元可組卷的題目複製一份掛到大單元（L1、L2→R1；L3、L4→R2），
+ * ID 改成「大單元~原題」，保留觀念、原關卡（stage0）、原單元（origUnit）。整合題（R3）是題庫裡本來就掛在大單元的題目。
+ */
+export function expandReviews(bank: Question[], reviews: ReviewUnit[]): Question[] {
+  if (!reviews.length) return bank;
+  // R3 引用題：題庫裡已存「大單元~原題」（2026-12-13）→ 補上原題、原單元（答錯顯示「出自 7-2」），
+  // 不設 stage0（光譜照 R3→L5 算），而且這題不再複製到 R1、R2
+  const byId: Record<string, Question> = {};
+  bank.forEach(q => { byId[q.id] = q; });
+  const out = bank.map(q => {
+    const src = q.id.includes(REVIEW_SEP) ? byId[origId(q.id)] : undefined;
+    return src ? { ...q, orig: src.id, origUnit: src.unit, stage0: undefined } : q;
+  });
+  reviews.forEach(r => r.members.forEach(m => bank.forEach(q => {
+    const st = REVIEW_FROM[q.stage];
+    if (q.unit !== m || !st || !autoOK(q) || byId[r.code + REVIEW_SEP + q.id]) return;
+    out.push({ ...q, id: r.code + REVIEW_SEP + q.id, unit: r.code, stage: st, stage0: q.stage, orig: q.id, origUnit: m,
+      dupGroup: q.dupGroup ? r.code + ':' + q.dupGroup : '' });
+  })));
   return out;
 }
 

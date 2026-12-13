@@ -38,6 +38,93 @@ def lst(v):
     return [x.strip() for x in re.split(r"[,，、]", s(v)) if x.strip()]
 
 
+# 大單元複習（2026-12-13 老師決定，照 735 輕鬆讀理化、康軒麻辣地科的大單元切法）
+# R1、R2 由系統執行時引用成員單元的題目；預設不開放，老師在複習期從後台開放。
+REVIEW_UNITS = [
+    {"code": "R8-HEAT", "name": "溫度與熱量", "subject": "理化", "members": ["8-0501", "8-0502", "8-0503", "8-0504", "8-0505"]},
+    {"code": "R8-MATTER", "name": "物質的構造", "subject": "理化", "members": ["8-0601", "8-0602", "8-0603", "8-0604", "8-0605"]},
+    {"code": "R9-ELEC", "name": "電", "subject": "理化", "members": ["0401", "0402", "0403", "0404"]},
+    {"code": "R9-SKY", "name": "運動中的天體", "subject": "地科", "members": ["0701", "0702", "0703"]},
+]
+REVIEW_STAGES_FROM = {"R1": ("L1", "L2"), "R2": ("L3", "L4")}
+
+
+def concepts_list(wb):
+    return [{"code": s(d["觀念代碼"])} for d in rows(wb["觀念"])]
+
+
+def add_r3(code, questions, unit_stages, concept_codes):
+    """R3 整合題組：工具/R3整合題_*.py（REVIEW＝大單元代碼）。PICKS 引用原題（ID＝大單元~原題，出處照原題），
+    GROUPS 是 Claude 原創題組（出處類別 AI出題）。"""
+    import importlib.util
+    for f in sorted((ROOT / "工具").glob("R3整合題_*.py")):
+        spec = importlib.util.spec_from_file_location("r3_" + f.stem, f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if mod.REVIEW != code:
+            continue
+        reviewed = getattr(mod, "REVIEWED", False)
+        byid = {q["id"]: q for q in questions}
+        new = []
+        for qid, cs in mod.PICKS.items():
+            q = byid.get(qid)
+            if not q:
+                raise ValueError(f"{f.name} PICKS 找不到題目：{qid}")
+            if not q["auto_paper"]:
+                raise ValueError(f"{f.name} PICKS 不能用不自動組卷的題目：{qid}")
+            new.append({**q, "id": code + "~" + qid, "unit": code, "stage": "R3", "concept": cs[0], "concepts": cs,
+                        "dup_group": code + ":" + q["dup_group"] if q["dup_group"] else ""})
+        for gid, gtext, items in mod.GROUPS:
+            for k, (stem, opts, ans, mis, cs, diff, expl) in enumerate(items, 1):
+                if len(opts) != 4 or len(mis) != 4 or ans not in "ABCD":
+                    raise ValueError(f"{f.name} {gid}-{k} 選項／迷思／答案格式不對")
+                new.append({
+                    "id": f"{code}-{gid}-{k}", "unit": code, "stage": "R3", "form": "single", "types": ["素養"],
+                    "concept": cs[0], "concepts": cs, "stem": stem, "stem_images": [],
+                    "group_id": f"{code}-{gid}", "group_text": gtext, "group_images": [],
+                    "options": [{"text": t, "images": [], "misconception": m} for t, m in zip(opts, mis)],
+                    "answer": ans, "tolerance": 0.0, "explanation": expl, "explanation_images": [],
+                    "explanation_source": "AI出題（老師已審）" if reviewed else "AI出題（待審）",
+                    "dup_group": "", "auto_paper": True, "difficulty": diff,
+                    "source_type": "AI出題", "source_name": "Claude", "year": "", "adapted": False,
+                    "note": "R3 整合題組（Claude 原創）", "status": "PUBLISHED"})
+        pat = ul.compile_(getattr(mod, "UNDERLINE", []))
+        for q in new:
+            underline_q(q, pat)
+        span = {}  # 跨節判定：引用題看單題，題組看整組（小題可只考一節，整組要跨 2 節以上）
+        for q in new:
+            bad = [c for c in q["concepts"] if c not in concept_codes]
+            if bad:
+                raise ValueError(f"{q['id']} 觀念代碼不存在：{bad}")
+            span.setdefault(q["group_id"] if q["source_type"] == "AI出題" else q["id"], set()).update(
+                c.rsplit("-C", 1)[0] for c in q["concepts"])
+        for k, secs in span.items():
+            if len(secs) < 2:
+                raise ValueError(f"{k} 觀念只在一節，不算整合題")
+        questions += new
+        unit_stages.append({"org_id": None, "unit": code, "stage": "R3", "ord": 3,
+                            "pass_score": None, "per_paper": None, "open": False})
+        print(f"{code} R3：引用 {len(mod.PICKS)} 題、AI出題 {len(new) - len(mod.PICKS)} 題（{f.name}）")
+
+
+def _load_ul():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ul", ROOT / "工具/底線詞表.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+ul = _load_ul()
+
+
+def underline_q(q, pat=None):
+    """人名、地名畫底線（工具/底線詞表.py）：題幹、題組文字、選項、詳解"""
+    u = lambda t: ul.underline(t, pat or ul.PAT)
+    q.update(stem=u(q["stem"]), group_text=u(q["group_text"]), explanation=u(q["explanation"]),
+             options=[{**o, "text": u(o["text"])} for o in q["options"]])
+
+
 def unit_code(qid):
     m = re.match(r"^((?:\d-)?\d{4}|04OL)", qid)
     if not m:
@@ -83,7 +170,11 @@ def main():
             "dup_group": s(d["同題群組"]), "auto_paper": s(d["自動組卷"]) != "否", "difficulty": s(d["難易度"]),
             "source_type": s(d["出處類別"]), "source_name": s(d["出處名稱"]), "year": s(d["年度"]),
             "adapted": s(d["改編"]) == "改編", "note": s(d["備註"]), "status": "PUBLISHED",
+            "concepts": [],
         })
+
+    for q in questions:
+        underline_q(q)
 
     # 闖關設定：只有特別設定（例如舊綱題不開放）的單元會有列；其餘依題庫自動產生
     stage_rows = {(s(d["單元"]), STAGE[s(d["關卡"])]): d for d in rows(wb["闖關設定"])}
@@ -97,6 +188,27 @@ def main():
                                 "pass_score": int(d["及格分數"]) if d and s(d.get("及格分數", "")) else None,
                                 "per_paper": int(d["每卷題數"]) if d and s(d.get("每卷題數", "")) else None,
                                 "open": not (d and s(d.get("開放", "")) == "否")})
+    # 大單元複習：排在最後一個成員單元後面
+    for u in units.values():
+        u.update(kind="lesson", subject="地科" if u["code"].startswith("07") else "理化")
+    review_members = []
+    order = list(units)
+    for r in REVIEW_UNITS:
+        miss = [m for m in r["members"] if m not in units]
+        if miss:
+            raise ValueError(r["name"] + " 的成員單元不在題庫：" + str(miss))
+        units[r["code"]] = {"code": r["code"], "name": r["name"], "display_name": r["name"], "kind": "review",
+                            "subject": r["subject"], "grade": max(units[m]["grade"] for m in r["members"]), "ord": 0}
+        order.insert(max(order.index(m) for m in r["members"]) + 1, r["code"])
+        review_members += [{"review": r["code"], "member": m, "ord": i} for i, m in enumerate(r["members"])]
+        for i, (st, frm) in enumerate(REVIEW_STAGES_FROM.items()):
+            if any(q["unit"] in r["members"] and q["stage"] in frm and q["auto_paper"] for q in questions):
+                unit_stages.append({"org_id": None, "unit": r["code"], "stage": st, "ord": i + 1,
+                                    "pass_score": None, "per_paper": None, "open": False})
+        add_r3(r["code"], questions, unit_stages, {c["code"] for c in concepts_list(wb)})
+    for i, c in enumerate(order):
+        units[c]["ord"] = i
+    units = {c: units[c] for c in order}
     for (name, _), _d in stage_rows.items():
         if name not in name2code:
             print("闖關設定有題庫沒有的單元：", name)
@@ -129,7 +241,7 @@ def main():
                            "eighth": s(d.get("第八節", "")) not in ("", "否", "no", "n", "0", "false", "×", "x"),
                            "note": s(d.get("備註", ""))})
 
-    out = {"units": list(units.values()), "unit_stages": unit_stages, "concepts": concepts,
+    out = {"units": list(units.values()), "unit_stages": unit_stages, "review_members": review_members, "concepts": concepts,
            "misconceptions": mis, "questions": questions, "question_templates": tpls, "roster": roster}
     for k, v in out.items():
         (OUT / f"{k}.json").write_text(json.dumps(v, ensure_ascii=False, indent=0), encoding="utf-8")

@@ -1,7 +1,7 @@
 // 歷屆統計：某單元各題答錯率、選項分布、迷思分布（含已畢業彙總）
 import { useState } from 'react';
 import { call } from '../api.ts';
-import { Card, ErrorBox, Loading, Muted, Select, cx, stageName, useLoad } from '../ui.tsx';
+import { Card, ErrorBox, Loading, Muted, Select, cx, stageName, useLoad, Rich } from '../ui.tsx';
 import { ViewBar, useT } from './Teacher.tsx';
 
 export function History() {
@@ -22,13 +22,13 @@ export function History() {
         <details key={x.qid} className="border-t border-line py-2 first:border-0">
           <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-2">
             <b className={cx('w-14', x.rate >= 50 ? 'text-bad' : '')}>{x.rate}%</b>
-            <span className="min-w-0 flex-1">{x.stem}</span>
+            <span className="min-w-0 flex-1"><Rich text={x.stem} /></span>
             <span className="text-xs text-muted">{stageName(x.stage)}・{x.concept}・{x.n} 次</span>
           </summary>
           <div className="mt-2 pl-16 text-sm">
             {x.options.map((o: any) => (
               <div key={o.letter} className="my-1 flex items-center gap-2">
-                <span className={cx('w-40 truncate', o.correct && 'font-bold text-st-pass')}>({o.letter}) {o.text}</span>
+                <span className={cx('w-40 truncate', o.correct && 'font-bold text-st-pass')}>({o.letter}) <Rich text={o.text} /></span>
                 <div className="h-2.5 flex-1 overflow-hidden rounded bg-slate-100"><div className={cx('h-full', o.correct ? 'bg-st-pass' : 'bg-brand')} style={{ width: (x.n ? o.count / x.n * 100 : 0) + '%' }} /></div>
                 <span className="w-10 text-right">{o.count}</span>
               </div>

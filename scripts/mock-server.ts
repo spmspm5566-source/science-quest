@@ -6,7 +6,7 @@ import { newPg, pgliteDb } from '../tests/api/pgliteDb.ts';
 import { importAll, type ImportData } from './import-lib.ts';
 import { handle, type Call } from '../supabase/functions/api/handler.ts';
 import { dropBankCache, rowToQuestion } from '../supabase/functions/api/context.ts';
-import { LETTERS, prepareBank, type Question } from '../supabase/functions/_shared/core/index.ts';
+import { LETTERS, expandReviews, prepareBank, type Question } from '../supabase/functions/_shared/core/index.ts';
 import type { Db } from '../supabase/functions/_shared/db.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -52,14 +52,14 @@ export const ACCOUNTS = [
   { email: TEACHER, label: '老師（系統管理者）' },
   { email: 's1@' + DOMAIN, label: '303 班 1 號（第 1 組組長）' },
   { email: 's2@' + DOMAIN, label: '303 班 2 號（第 1 組組員，待共學）' },
-  { email: 's3@' + DOMAIN, label: '303 班 3 號（第 1 組組員）' },
+  { email: 's3@' + DOMAIN, label: '303 班 3 號（第 1 組助教，已過第 2 關）' },
   { email: 's4@' + DOMAIN, label: '303 班 4 號（第 2 組組長）' },
   { email: 's5@' + DOMAIN, label: '303 班 5 號（第 2 組組員）' },
   { email: 'new@' + DOMAIN, label: '還沒綁定的新學生' },
 ];
 
 async function seed() {
-  const seats: [string, string, string, string][] = [['s1', '1', '1', '組長'], ['s2', '2', '1', '組員'], ['s3', '3', '1', '組員'], ['s4', '4', '2', '組長'], ['s5', '5', '2', '組員']];
+  const seats: [string, string, string, string][] = [['s1', '1', '1', '組長'], ['s2', '2', '1', '組員'], ['s3', '3', '1', '助教'], ['s4', '4', '2', '組長'], ['s5', '5', '2', '組員']];
   for (const [u, seat] of seats) await ok(u + '@' + DOMAIN, 'bind', { cls: '303', seat });
   await ok(TEACHER, 'approveAll');
   for (const [u, , g, role] of seats) await ok(u + '@' + DOMAIN, 'setGroup', { group: g, role });
@@ -68,6 +68,8 @@ async function seed() {
   await play(s(2), '0401', 'L1', true);
   await play(s(2), '0401', 'L2', false);
   await play(s(2), '0401', 'L2', false);   // 第 2 次沒過 → 待共學
+  await play(s(3), '0401', 'L1', true);
+  await play(s(3), '0401', 'L2', true);   // 助教已過關：組長今天沒登入時可以代按共學完成
   await play(s(4), '0401', 'L1', true);
   await play(s(4), '0401', 'L2', true);
   await play(s(5), '0401', 'L1', false);
@@ -82,11 +84,15 @@ export function init() {
     db = pgliteDb(await newPg());
     const read = (n: string) => JSON.parse(fs.readFileSync(path.join(DATA, n + '.json'), 'utf8'));
     const data: ImportData = {
-      units: read('units'), unit_stages: read('unit_stages'), concepts: read('concepts'), misconceptions: read('misconceptions'),
+      units: read('units'), unit_stages: read('unit_stages'), review_members: fs.existsSync(path.join(DATA, 'review_members.json')) ? read('review_members') : [],
+      concepts: read('concepts'), misconceptions: read('misconceptions'),
       questions: read('questions'), question_templates: read('question_templates'), roster: read('roster'),
     };
     await importAll(db, data, { name: '測試國中', domain: DOMAIN, ownerEmail: TEACHER, ownerName: '測試老師' });
-    bank = Object.fromEntries(prepareBank(data.questions.map(rowToQuestion)).map(q => [q.id, q]));
+    const rv: Record<string, string[]> = {};
+    (data.review_members || []).forEach(r => (rv[r.review] ||= []).push(r.member));
+    bank = Object.fromEntries(expandReviews(prepareBank(data.questions.map(rowToQuestion)), Object.entries(rv).map(([code, members]) => ({ code, members })))
+      .map(q => [q.id, q]));
     await seed();
     console.log('[mock] 假資料就緒（' + Math.round((Date.now() - t0) / 1000) + ' 秒）');
   })());

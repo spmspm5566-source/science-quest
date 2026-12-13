@@ -1,6 +1,6 @@
 // 老師端 L1～L5 能力光譜（舊版 spectrumOf_；學生看不到）
 import type { Detail, Question, Stage } from './types.ts';
-import { STAGES } from './types.ts';
+import { REVIEW_LEVEL, STAGES } from './types.ts';
 
 export const SPEC_LEVELS = [
   { key: 'L1', name: '基礎概念', hint: '專有名詞、定義沒背熟', rx: '回到基礎概念關複習名詞與定義（錯題加強）' },
@@ -15,10 +15,17 @@ export const DEFAULT_SPEC: SpecConfig = { cut: [65, 70, 72, 75, 75], min: 10, da
 
 /** 題目屬於哪幾層：所在關卡；沒有實驗關的單元，實驗題同時算 L4 */
 export function specDims(q: Question | undefined, stage: Stage): number[] {
-  const out: number[] = [], i = STAGES.indexOf(stage);
+  const out: number[] = [], i = (STAGES as readonly string[]).indexOf(stage);
   if (i >= 0) out.push(i);
   if (i !== 3 && q && q.types.some(t => /實驗/.test(t))) out.push(3);
   return out;
+}
+
+/** 題目算在光譜哪一層：大單元複習的引用題用原題關卡，整合題依 REVIEW_LEVEL */
+export function levelOf(q: Question | undefined, stage: Stage): Stage {
+  if (q?.orig && q.stage0) return q.stage0;
+  const st = q ? q.stage : stage;
+  return REVIEW_LEVEL[st] || st;
 }
 
 export type Cell = { n: number; ok: number; rate: number | null; st: 'few' | 'ok' | 'weak'; trend: '' | 'up' | 'down' | 'flat'; key?: boolean };
@@ -29,7 +36,7 @@ export function spectrumOf(dets: Detail[], cfg: SpecConfig, bank: Record<string,
   dets.forEach(d => {
     const q = bank[d.questionId];
     const recent = d.at >= splitMs;
-    specDims(q, q ? q.stage : d.stage).forEach(k => {
+    specDims(q, levelOf(q, d.stage)).forEach(k => {
       const x = dims[k];
       x.n++; if (d.correct) x.ok++;
       if (recent) { x.rn++; if (d.correct) x.rok++; } else { x.on++; if (d.correct) x.ook++; }

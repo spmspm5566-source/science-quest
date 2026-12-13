@@ -3,7 +3,7 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import {
   type Attempt, type Detail, type Question, type Stage,
   DEFAULT_SPEC, GRADE_SCENES, LETTERS, ST, STAGES, SPEC_LEVELS, autoOK, avg, examNoOf, gradeOne, genFromTemplate, numList,
-  DEFAULT_BASES, DEFAULT_SPANS, DEFAULT_WEIGHTS, pick, spectrumOf, srcLabel, stageGrade, taipeiDate, termLabel, termOf, unique, unitGradeFor,
+  DEFAULT_BASES, DEFAULT_SPANS, DEFAULT_WEIGHTS, REVIEW_BASES, REVIEW_SPANS, REVIEW_STAGES, REVIEW_WEIGHTS, STAGE_NAMES, pick, spectrumOf, srcLabel, stageGrade, taipeiDate, termLabel, termOf, unique, unitGradeFor,
   parseDates,
 } from '../_shared/core/index.ts';
 import {
@@ -11,6 +11,9 @@ import {
   inactiveNote, num, seatKey, termNow, dropBankCache,
 } from './context.ts';
 import { type Me, History, checkGroup, commonIds, qFigs, recordsOf, toAttempt, toDetail, unlockCoop, wrongOf } from './student.ts';
+
+/** 截斷題幹前先拿掉底線標記，避免切在 <u> 中間 */
+const noU = (s: string) => s.replace(/<\/?u>/g, '');
 
 export const LIVE_UNIT = '課堂練習';
 const SLOTS = ['原班', '第八節', '菁英班', '未上課'];
@@ -138,6 +141,11 @@ export async function dashboard(req: Req, me: Me, a: Row) {
   const units = req.unitsFor(v ? gradeOfCls(v.cls) : 0);
   const unit = units.includes(String(a.unit)) ? String(a.unit) : units[0] || '';
   const stages = req.stagesOf(unit);
+  const g = v ? gradeOfCls(v.cls) : 0;
+  const reviewUnits = req.bank.units.filter(u => u.kind === 'review' && (!g || u.grade <= g) && req.allStagesOf(u.code).length).map(u => ({
+    unit: u.code, name: req.unitName(u.code), members: req.reviewMembers(u.code).map(m => req.unitName(m)),
+    stages: req.allStagesOf(u.code).map(st => ({ stage: st, open: req.stagesOf(u.code).includes(st) })),
+  }));
   const all = await viewStudents(req, v);
   const students = sortStudents(req, all.filter(r => r.email), v);
   const keys = students.map(x => viewKey(x.r, v));
@@ -187,6 +195,7 @@ export async function dashboard(req: Req, me: Me, a: Row) {
   }
   const prepCls = v ? v.cls : '全部';
   return {
+    reviewUnits,
     units: units.map(u => ({ unit: u, name: req.unitName(u) })), unit, unitName: req.unitName(unit), stages, views: pv.views, view: pv.view,
     viewLabel: pv.label, grouped: grouped(v), scene: v ? v.scene : '全部', progress, inactive, unbound, pendingBind: pendingList(req).length,
     stageSummary: stages.map(st => {
@@ -201,7 +210,7 @@ export async function dashboard(req: Req, me: Me, a: Row) {
     misconceptions: Object.values(mis).map(m => ({ ...m, students: m.students.size }) as Row).sort((p, q) => q.count - p.count),
     items: Object.values(item).filter(x => x.wrong > 0 && req.bank.byId[x.qid]).map(x => {
       const q = req.bank.byId[x.qid];
-      return { ...x, stage: q.stage, stem: q.stem.slice(0, 60), concept: req.conceptName(q.concept) } as Row;
+      return { ...x, stage: q.stage, stem: noU(q.stem).slice(0, 60), concept: req.conceptName(q.concept) } as Row;
     }).sort((p, q) => q.wrong / q.total - p.wrong / p.total || q.total - p.total).slice(0, 20),
     prepModes: stages.map(st => ({ stage: st, cls: prepCls, mode: prepModeOf(req, prepCls, unit, st) })),
     papers: stages.map(st => {
@@ -401,7 +410,7 @@ export async function rebuildPaper(req: Req, me: Me, a: Row) {
   if (!req.stagesOf(unit).includes(stage)) fail('沒有這個關卡');
   await req.db.delete('common_papers', { org_id: req.orgId, unit, stage });
   const ids = await commonIds(req, unit, stage, req.perPaper(unit, stage), who(me) + '（重組）');
-  return ids.map(id => ({ qid: id, stem: req.bank.byId[id].stem.slice(0, 50), concept: req.conceptName(req.bank.byId[id].concept) }));
+  return ids.map(id => ({ qid: id, stem: noU(req.bank.byId[id].stem).slice(0, 50), concept: req.conceptName(req.bank.byId[id].concept) }));
 }
 /** 一次組卷：unit 空白＝所有單元；rebuild＝true 全部重組（已開始作答的學生不受影響） */
 export async function buildPapers(req: Req, me: Me, a: Row) {
@@ -419,6 +428,25 @@ export async function buildPapers(req: Req, me: Me, a: Row) {
   return { built, kept, empty: 0, units: units.length };
 }
 /** 練習中／挑戰中。cls＝班別或「全部」（全部會清掉各班自己的設定）；stage 空白＝這個單元所有關 */
+/** 大單元複習開放／關閉（複習期由老師開；只改本校的設定，匯入題庫不會蓋掉） */
+export async function setReviewOpen(req: Req, me: Me, a: Row) {
+  requireTeacher(me);
+  const unit = String(a.unit);
+  if (!req.isReview(unit)) fail('這不是大單元複習：' + unit);
+  const all = req.allStagesOf(unit);
+  const stages = a.stage ? [String(a.stage) as Stage].filter(st => all.includes(st)) : all;
+  if (!stages.length) fail('沒有這個關卡');
+  const open = !!a.open;
+  const base = req.bank.stageRows.filter(r => r.unit === unit && r.org_id === null);
+  await req.db.delete('unit_stages', { org_id: req.orgId, unit, stage: stages });
+  await req.db.insert('unit_stages', stages.map(st => {
+    const b = base.find(r => r.stage === st);
+    return { org_id: req.orgId, unit, stage: st, ord: b?.ord ?? all.indexOf(st) + 1, pass_score: b?.pass_score ?? null, per_paper: b?.per_paper ?? null, open };
+  }));
+  dropBankCache();
+  return { unit, stages, open };
+}
+
 export async function setPrepMode(req: Req, me: Me, a: Row) {
   requireTeacher(me);
   const mode = String(a.mode);
@@ -629,7 +657,9 @@ export async function grades(req: Req, me: Me, a: Row) {
   const mine: Record<string, Attempt[]> = {}, elite: Record<string, Attempt[]> = {};
   atts.forEach(x => { ((x.scene === SCENE.ELITE ? elite : mine)[x.student] ||= []).push(x); });
   const used = new Set(atts.map(x => x.unit));
-  const units = req.unitsFor(0).filter(u => used.has(u));
+  const units = req.unitsFor(0).filter(u => used.has(u) && !req.isReview(u));
+  const reviews = req.bank.units.filter(u => u.kind === 'review' && used.has(u.code)).map(u => u.code);
+  const rb = numList(req.cfg['複習成績保底'], REVIEW_BASES), rs = numList(req.cfg['複習成績級距'], REVIEW_SPANS), rw = numList(req.cfg['複習表現權重'], REVIEW_WEIGHTS);
   const rows = studs.map(r => {
     const xs = mine[r.id] || [], xe = elite[r.id] || [];
     const scores: Row = {}, detail: Row = {};
@@ -647,11 +677,24 @@ export async function grades(req: Req, me: Me, a: Row) {
       scores[u] = ug ? ug.score : null;
       detail[u] = ug ? ug.detail : '';
     });
-    const rv = xs.filter(x => x.kind === 'review').map(x => x.score);
-    return { cls: clsKey(r.cls), seat: seatKey(r.seat), name: r.name, note: r.note || '', scores, detail, review: avg(rv), reviewN: rv.length };
+    // 大單元複習成績：另成一筆（綜合複習改成自由練習、不計分，2026-12-13）
+    const rscores: Row = {}, rdetail: Row = {};
+    reviews.forEach(u => {
+      const sts = req.allStagesOf(u);
+      const by: Partial<Record<Stage, ReturnType<typeof stageGrade>>> = {};
+      sts.forEach(st => {
+        const own = xs.filter(x => x.unit === u && x.stage === st);
+        by[st] = own.length ? stageGrade(own, req.passScore(u, st)) : null;
+      });
+      const ug = unitGradeFor(sts, by, rb, rs, rw, REVIEW_STAGES);
+      rscores[u] = ug ? ug.score : null;
+      rdetail[u] = ug ? ug.detail : '';
+    });
+    return { cls: clsKey(r.cls), seat: seatKey(r.seat), name: r.name, note: r.note || '', scores, detail, rscores, rdetail };
   });
   return {
     views: pv.views, view: pv.view, exams, exam: examNo, bases, spans, perf, stages: STAGES, units: units.map(u => ({ unit: u, name: req.unitName(u) })), rows,
+    reviews: reviews.map(u => ({ unit: u, name: req.unitName(u) })), reviewRule: { bases: rb, spans: rs, perf: rw, names: REVIEW_STAGES.map(s => STAGE_NAMES[s]) },
     dates, terms, term, termRange: range, allDates: parseDates(req.cfg['段考日期']),
     reviewDates: parseDates(req.cfg['複習考日期']).filter(d => d >= range[0] && d <= range[1]),
   };
@@ -792,7 +835,7 @@ export async function history(req: Req, me: Me, a: Row) {
     const options = q?.form === 'single'
       ? q.options.map((o, i) => ({ letter: LETTERS[i], text: (o.text || '（圖片）').slice(0, 30), count: x.opt[LETTERS[i]] || 0, correct: LETTERS[i] === ans, mis: LETTERS[i] === ans ? '' : o.misconception }))
       : Object.keys(x.opt).sort((p, r) => x.opt[r] - x.opt[p]).slice(0, 5).map(k => ({ letter: k, text: '', count: x.opt[k], correct: k === ans, mis: '' }));
-    return { qid: x.qid, stage: x.stage || q?.stage || '', concept: req.conceptName(x.concept || q?.concept || ''), stem: (q?.stem || '（題庫已沒有這題）').slice(0, 60),
+    return { qid: x.qid, stage: x.stage || q?.stage || '', concept: req.conceptName(x.concept || q?.concept || ''), stem: noU(q?.stem || '（題庫已沒有這題）').slice(0, 60),
       n: x.n, wrong: x.wrong, rev: x.rev, rate: x.n ? Math.round(x.wrong / x.n * 100) : 0, options, unanswered: x.opt['（未作答）'] || 0 };
   }).sort((p, q) => q.rate - p.rate || q.n - p.n);
   return {

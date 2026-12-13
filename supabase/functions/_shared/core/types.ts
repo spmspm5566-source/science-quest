@@ -3,10 +3,24 @@
 
 /** 闖關 5 關＝能力光譜 L1～L5（2026-12-11 老師決定） */
 export const STAGES = ['L1', 'L2', 'L3', 'L4', 'L5'] as const;
-export type Stage = (typeof STAGES)[number];
+/** 大單元複習 3 關（2026-12-13 老師決定）：觀念總整理、跨節混合、整合題組 */
+export const REVIEW_STAGES = ['R1', 'R2', 'R3'] as const;
+export const ALL_STAGES = [...STAGES, ...REVIEW_STAGES] as const;
+export type Stage = (typeof ALL_STAGES)[number];
 export const STAGE_NAMES: Record<Stage, string> = {
   L1: '基礎概念', L2: '概念理解', L3: '知識應用', L4: '實驗與數據', L5: '綜合探究',
+  R1: '觀念總整理', R2: '跨節混合', R3: '整合題組',
 };
+/** 初學單元的關卡 → 大單元複習的哪一關（L5 留給 R3 整合題組以後再決定） */
+export const REVIEW_FROM: Partial<Record<Stage, Stage>> = { L1: 'R1', L2: 'R1', L3: 'R2', L4: 'R2' };
+/** 大單元複習的關卡算在能力光譜哪一層（引用題用原本的關卡；整合題算 L5） */
+export const REVIEW_LEVEL: Partial<Record<Stage, Stage>> = { R1: 'L2', R2: 'L3', R3: 'L5' };
+export const isReviewStage = (s: string) => (REVIEW_STAGES as readonly string[]).includes(s);
+
+/** 單元種類：初學單元、大單元複習（之後還有跨冊總複習 mock、跨科主題 theme） */
+export type UnitKind = 'lesson' | 'review' | 'mock' | 'theme';
+/** 大單元複習的成員（初學單元，依順序） */
+export interface ReviewUnit { code: string; members: string[] }
 /** 舊版內部關卡名 → 新版代碼（匯入舊資料用） */
 export const LEGACY_STAGE: Record<string, Stage> = { '記憶': 'L1', '了解': 'L2', '應用': 'L3', '實驗': 'L4', '高層次': 'L5' };
 export const EXP_STAGE: Stage = 'L4';
@@ -41,6 +55,9 @@ export interface Question {
   adapted: boolean;
   note: string;
   wordAnswers?: string[];    // 詞庫題各格答案（執行時產生）
+  concepts?: string[];       // 整合題的多個觀念（可跨節）；沒有＝只有 concept
+  orig?: string;             // 大單元複習引用的原題 ID（執行時產生）
+  origUnit?: string;         // 原題所在的初學單元
 }
 
 export const ST = {

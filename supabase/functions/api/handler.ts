@@ -39,7 +39,7 @@ const STUDENT: Record<string, (req: Req, me: S.Me, a: Row) => Promise<unknown>> 
 const TEACHER: Record<string, (req: Req, me: S.Me, a: Row) => Promise<unknown>> = {
   dashboard: T.dashboard, teacherCoop: T.teacherCoop, teacherItem: T.teacherItem, teacherVariant: T.teacherVariant,
   teacherPush: T.teacherPush, teacherLive: T.teacherLive, teacherEndLive: T.teacherEndLive, teacherStudent: T.teacherStudent,
-  rebuildPaper: T.rebuildPaper, buildPapers: T.buildPapers, setPrepMode: T.setPrepMode, setUnitDone: T.setUnitDone, setExamDates: T.setExamDates,
+  rebuildPaper: T.rebuildPaper, buildPapers: T.buildPapers, setPrepMode: T.setPrepMode, setReviewOpen: T.setReviewOpen, setUnitDone: T.setUnitDone, setExamDates: T.setExamDates,
   teacherRoster: T.teacherRoster, setSlot: T.setSlot, newPeriod: (req, me) => T.newPeriod(req, me), setStudentGroup: T.setStudentGroup,
   saveRoster: T.saveRoster, unbind: T.unbind, approve: T.approve, approveAll: (req, me) => T.approveAll(req, me),
   grades: T.grades, spectrum: T.spectrum, history: T.history, archiveGraduates: (req, me) => T.archiveGraduates(req, me),

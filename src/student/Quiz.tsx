@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { call } from '../api.ts';
 import type { Paper, PaperItem, RevealInfo, SubmitResult } from '../types.ts';
-import { Btn, Card, Figs, Imgs, Input, Modal, Muted, cx, errMsg, stageName, useUi } from '../ui.tsx';
+import { Btn, Card, Figs, Imgs, Input, Modal, Muted, cx, errMsg, stageName, useUi, Rich } from '../ui.tsx';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const KIND_LABEL: Record<string, string> = { practice: '重複練習', wrong: '錯題加強', review: '綜合複習', prep: '練習時間（不計分、不影響過關）' };
@@ -110,12 +110,12 @@ function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, o
   return (
     <div className="border-t border-line pt-4 mt-4 first:mt-0 first:border-0 first:pt-0">
       {(it.groupText || it.groupImgs?.length) ? (
-        <div className="stem mb-3 rounded-xl bg-indigo-50 px-3 py-2.5">{it.groupText}<Imgs names={it.groupImgs} map={images} className="mt-1" /></div>
+        <div className="stem mb-3 rounded-xl bg-indigo-50 px-3 py-2.5"><Rich text={it.groupText} /><Imgs names={it.groupImgs} map={images} className="mt-1" /></div>
       ) : null}
       <div className="stem">
         <span className="mr-1.5 inline-block rounded-lg bg-brand-soft px-2 font-bold text-brand">{no}</span>
         {it.src && <span className="mr-1.5 inline-block rounded-lg border border-amber-300 bg-amber-50 px-1.5 text-[13px] font-bold text-amber-800">{it.src}</span>}
-        {it.form === 'word_bank' ? <WordBank it={it} value={value} onChange={onChange} /> : it.stem}
+        {it.form === 'word_bank' ? <WordBank it={it} value={value} onChange={onChange} /> : <Rich text={it.stem} />}
       </div>
       <Imgs names={it.stemImgs} map={images} className="mt-2" />
       {it.form === 'single' && (
@@ -126,7 +126,7 @@ function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, o
               <button key={i} type="button" onClick={() => onChange(i)}
                 className={cx('flex min-h-12 items-start gap-3 rounded-xl border-2 p-3 text-left leading-relaxed', on ? 'border-brand bg-brand-soft' : 'border-line hover:bg-slate-50')}>
                 <span className={cx('grid h-7 w-7 flex-none place-items-center rounded-full border-2 text-sm font-bold', on ? 'border-brand bg-brand text-white' : 'border-slate-300')}>{LETTERS[i]}</span>
-                <span className="min-w-0 flex-1">{o.text}<Imgs names={o.imgs} map={images} className="mt-1" /></span>
+                <span className="min-w-0 flex-1"><Rich text={o.text} /><Imgs names={o.imgs} map={images} className="mt-1" /></span>
               </button>
             );
           })}
@@ -166,7 +166,7 @@ function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onCh
   };
   return <>
     {segs.map((s, i) => (
-      <span key={i}>{s}{i < n && (
+      <span key={i}><Rich text={s} />{i < n && (
         <button type="button" onClick={() => tapBlank(i)}
           className={cx('mx-1 my-0.5 inline-block min-w-[4.5em] rounded-md border-b-[3px] border-st-ready bg-blue-50 px-2.5 text-center font-bold text-brand',
             !arr[i] && 'font-normal text-slate-400', cur === i && 'outline outline-[3px] outline-amber-400')}>
@@ -187,7 +187,7 @@ function RevealBox({ r }: { r: RevealInfo }) {
   return (
     <div className="rounded-xl bg-amber-50 px-3 py-2.5 leading-relaxed">
       {r.hint ? <><b>💡 提示：</b>這題的觀念是「{r.concept}」{!r.figs?.length && '（想一想課本這個觀念的重點）'}</>
-        : <><b>答案：{r.answer}</b><div className="stem mt-1">{r.detail}</div>{r.concept && <Muted>觀念：{r.concept}</Muted>}</>}
+        : <><b>答案：{r.answer}</b><div className="stem mt-1"><Rich text={r.detail} /></div>{r.concept && <Muted>觀念：{r.concept}{r.from && `（出自 ${r.from}）`}</Muted>}</>}
       <Figs urls={r.figs} />
     </div>
   );
@@ -211,8 +211,8 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
       <Card title={`需要再想一想的題目（${r.wrong.length} 題）`}>
         {r.wrong.map(w => (
           <div key={w.qid} className="my-3 rounded-r-xl border-l-4 border-bad bg-red-50/40 px-3 py-2 leading-relaxed">
-            {w.groupText && <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]">{w.groupText}</div>}
-            <div className="stem">{w.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-xs font-bold text-amber-800">{w.src}</span>}{w.stem}</div>
+            {w.groupText && <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]"><Rich text={w.groupText} /></div>}
+            <div className="stem">{w.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-xs font-bold text-amber-800">{w.src}</span>}<Rich text={w.stem} /></div>
             <div className="mt-1">你的答案：<span className="text-bad">{w.yourAnswer}</span></div>
             <div>正確答案：<b className="text-st-pass">{w.rightAnswer}</b></div>
             {w.misconception && (
@@ -222,8 +222,8 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
                 {w.misconception.correct && <div>正確觀念：{w.misconception.correct}</div>}
               </div>
             )}
-            {w.detail && <div className="stem mt-1.5 text-[15px]"><b>詳解：</b>{w.detail}</div>}
-            {w.concept && <Muted>觀念：{w.concept}</Muted>}
+            {w.detail && <div className="stem mt-1.5 text-[15px]"><b>詳解：</b><Rich text={w.detail} /></div>}
+            {w.concept && <Muted>觀念：{w.concept}{w.from && `（出自 ${w.from}，可以回這一節看觀念）`}</Muted>}
             <Figs urls={w.figs} />
           </div>
         ))}

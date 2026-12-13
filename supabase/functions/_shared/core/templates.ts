@@ -64,6 +64,6 @@ export function genFromTemplate(t: Template, unit: string, stage: Stage): Questi
     unit, stage, form: 'numeric', types: ['計算'], concept: t.concept, stem: '【類題】' + stem,
     stemImages: [], groupText: '', groupImages: [], options: [], answer: String(ans), tolerance: Math.abs(ans) * 0.01,
     explanation: detail, explanationImages: [], dupGroup: '', autoPaper: true,
-    sourceType: '自編', sourceName: '類題範本 ' + t.id, year: '', adapted: false, note: '',
+    sourceType: 'AI出題', sourceName: 'Claude 類題範本 ' + t.id, year: '', adapted: false, note: '',
   };
 }

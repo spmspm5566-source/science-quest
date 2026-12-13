@@ -4,7 +4,7 @@
 import type { Db, Row } from '../supabase/functions/_shared/db.ts';
 
 export interface ImportData {
-  units: Row[]; unit_stages: Row[]; concepts: Row[]; misconceptions: Row[]; questions: Row[]; question_templates: Row[]; roster?: Row[];
+  units: Row[]; unit_stages: Row[]; review_members?: Row[]; concepts: Row[]; misconceptions: Row[]; questions: Row[]; question_templates: Row[]; roster?: Row[];
 }
 export interface ImportOrg { name: string; domain: string; ownerEmail: string; ownerName?: string }
 
@@ -32,9 +32,15 @@ export async function importAll(db: Db, data: ImportData, org: ImportOrg, log: (
   const tk = new Set(data.question_templates.map(t => t.id));
   const tGone = (await db.select('question_templates', {}, { columns: 'id' })).map(r => r.id).filter(id => !tk.has(id));
   if (tGone.length) await db.delete('question_templates', { id: tGone });
+  // 預設的關卡設定（org_id 空白）整批換新；老師在網頁上開關的（有 org_id）保留
   await db.delete('unit_stages', { org_id: null });
   await db.insert('unit_stages', data.unit_stages.map(r => ({ ...r, org_id: null })));
-  log(`題庫 ${data.questions.length} 題（停用 ${gone.length}）、單元 ${data.units.length}、觀念 ${data.concepts.length}、迷思 ${data.misconceptions.length}、範本 ${data.question_templates.length}`);
+  const rm = data.review_members || [];
+  const reviews = [...new Set(rm.map(r => r.review))];
+  const oldRm = await db.select('review_members', {}, { columns: 'review' });
+  if (oldRm.length) await db.delete('review_members', { review: [...new Set(oldRm.map(r => r.review))] });
+  if (rm.length) await db.insert('review_members', rm);
+  log(`題庫 ${data.questions.length} 題（停用 ${gone.length}）、單元 ${data.units.length}（大單元複習 ${reviews.length}）、觀念 ${data.concepts.length}、迷思 ${data.misconceptions.length}、範本 ${data.question_templates.length}`);
 
   // 名單
   if (data.roster?.length) {

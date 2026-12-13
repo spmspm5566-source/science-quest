@@ -11,6 +11,29 @@ export function useDashboard() {
   return useLoad(() => call('dashboard', { view: t.view, unit: t.unit }), [t.view, t.unit]);
 }
 
+/** 大單元複習：預設不開放，複習期由老師開（所有班一起） */
+function ReviewOpenCard({ list, reload }: { list: any[]; reload: () => void }) {
+  const { toast } = useUi();
+  const set = async (unit: string, open: boolean) => {
+    try { await call('setReviewOpen', { unit, open }); toast(open ? '已開放，學生重新整理就看得到' : '已關閉'); reload(); } catch (e) { toast(errMsg(e)); }
+  };
+  return (
+    <Card title="📘 大單元複習">
+      <Muted className="mb-2">預設不開放；複習期再開。開放後學生在闖關地圖會看到這個大單元，成績另成一筆「複習成績」。</Muted>
+      {list.map(u => {
+        const open = u.stages.some((s: any) => s.open);
+        return (
+          <div key={u.unit} className="my-2 flex flex-wrap items-center gap-2 rounded-xl border border-line p-3">
+            <span className="min-w-0 flex-1"><b>{u.name}</b>{open && <span className="ml-2 text-sm text-st-pass">開放中</span>}
+              <span className="block text-sm text-muted">{u.members.join('、')}｜{u.stages.map((s: any) => stageName(s.stage)).join(' → ')}</span></span>
+            <Btn small kind={open ? 'plain' : 'primary'} onClick={() => set(u.unit, !open)}>{open ? '關閉' : '開放'}</Btn>
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
 export function Progress() {
   const t = useT();
   const { ask, toast } = useUi();
@@ -33,6 +56,8 @@ export function Progress() {
         ))}
       </div>
     </Card>
+
+    {d.reviewUnits?.length > 0 && <ReviewOpenCard list={d.reviewUnits} reload={r.reload} />}
 
     {d.pendingCoop.length > 0 && (
       <Card title="等待共學確認">

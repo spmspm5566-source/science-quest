@@ -14,11 +14,11 @@ export class Picker {
     return !!q && !this.chosen.includes(q.id) && !(q.dupGroup && this.usedDup[q.dupGroup]);
   }
   take(q: Question) { this.chosen.push(q.id); if (q.dupGroup) this.usedDup[q.dupGroup] = true; }
-  /** 依觀念輪流抽題，直到總數 n */
+  /** 依觀念輪流抽題，直到總數 n；大單元複習的引用題先依原單元（節）輪流，各節平均 */
   balanced(candidates: Question[], n: number) {
     const byConcept: Record<string, Question[]> = {};
-    shuffle(candidates).forEach(q => { (byConcept[q.concept] ||= []).push(q); });
-    const keys = shuffle(Object.keys(byConcept));
+    shuffle(candidates).forEach(q => { (byConcept[(q.origUnit || '') + '|' + q.concept] ||= []).push(q); });
+    const keys = interleave(shuffle(Object.keys(byConcept)));
     let progress = true;
     while (this.chosen.length < n && progress) {
       progress = false;
@@ -31,6 +31,17 @@ export class Picker {
       }
     }
   }
+}
+
+/** 「節|觀念」依節輪流排：A1 B1 C1 A2 B2…（沒有節的照原順序） */
+function interleave(keys: string[]): string[] {
+  const by: Record<string, string[]> = {};
+  keys.forEach(k => (by[k.split('|')[0]] ||= []).push(k));
+  const groups = Object.values(by);
+  if (groups.length < 2) return keys;
+  const out: string[] = [];
+  for (let i = 0; out.length < keys.length; i++) groups.forEach(g => { if (g[i]) out.push(g[i]); });
+  return out;
 }
 
 /**

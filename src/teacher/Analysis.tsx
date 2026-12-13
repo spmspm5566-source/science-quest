@@ -1,7 +1,7 @@
 // 題目分析：各觀念錯誤率、迷思概念排行、錯最多的題目 → 講解畫面（答案、分布、答錯名單、出類題、課堂派題）
 import { useEffect, useState } from 'react';
 import { call } from '../api.ts';
-import { Btn, Card, ErrorBox, Figs, H3, Imgs, Loading, Modal, Muted, RateBar, cx, errMsg, stageName, useLoad, useUi } from '../ui.tsx';
+import { Btn, Card, ErrorBox, Figs, H3, Imgs, Loading, Modal, Muted, RateBar, cx, errMsg, stageName, useLoad, useUi, Rich } from '../ui.tsx';
 import { ViewBar } from './Teacher.tsx';
 import { useDashboard } from './Progress.tsx';
 
@@ -22,7 +22,7 @@ export function Analysis() {
           <thead><tr><th>題目</th><th>關卡</th><th>觀念</th><th>錯誤率</th></tr></thead>
           <tbody>{d.items.map((x: any) => (
             <tr key={x.qid} className="cursor-pointer hover:bg-blue-50" onClick={() => setQid(x.qid)}>
-              <td className="min-w-48"><span className="text-xs text-muted">{x.qid}</span><br />{x.stem}</td>
+              <td className="min-w-48"><span className="text-xs text-muted">{x.qid}</span><br /><Rich text={x.stem} /></td>
               <td className="whitespace-nowrap">{stageName(x.stage)}</td><td>{x.concept}</td>
               <td className="whitespace-nowrap font-bold text-bad">{Math.round(x.wrong / x.total * 100)}%<span className="text-xs font-normal text-muted">（{x.wrong}/{x.total}）</span></td>
             </tr>
@@ -46,16 +46,16 @@ export function Analysis() {
 
 function QuestionBig({ q, showAns }: { q: any; showAns: boolean }) {
   return <>
-    {(q.groupText || q.groupImgs?.length > 0) && <div className="stem mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-xl">{q.groupText}<Imgs names={q.groupImgs} map={q.images} /></div>}
-    <div className="stem text-xl">{q.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-sm font-bold text-amber-800">{q.src}</span>}{q.stem}</div>
+    {(q.groupText || q.groupImgs?.length > 0) && <div className="stem mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-xl"><Rich text={q.groupText} /><Imgs names={q.groupImgs} map={q.images} /></div>}
+    <div className="stem text-xl">{q.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-sm font-bold text-amber-800">{q.src}</span>}<Rich text={q.stem} /></div>
     <Imgs names={q.stemImgs} map={q.images} className="mt-2" />
     {q.options?.length > 0 && q.options.map((o: any) => (
       <div key={o.letter} className={cx('my-2 rounded-xl border-2 px-3 py-2 text-lg', showAns && o.correct ? 'border-st-pass bg-green-50' : 'border-line')}>
-        <b>({o.letter})</b> {o.text}<Imgs names={o.imgs} map={q.images} />
+        <b>({o.letter})</b> <Rich text={o.text} /><Imgs names={o.imgs} map={q.images} />
         {q.__dist && <Dist o={o} total={q.total} />}
       </div>
     ))}
-    {showAns && <div className="mt-3 rounded-xl bg-amber-50 p-3 text-lg leading-relaxed"><b className="text-st-pass">答案：{q.answer}</b><div className="stem mt-1">{q.detail}</div><Muted>觀念：{q.concept}</Muted><Figs urls={q.figs} /></div>}
+    {showAns && <div className="mt-3 rounded-xl bg-amber-50 p-3 text-lg leading-relaxed"><b className="text-st-pass">答案：{q.answer}</b><div className="stem mt-1"><Rich text={q.detail} /></div><Muted>觀念：{q.concept}</Muted><Figs urls={q.figs} /></div>}
   </>;
 }
 function Dist({ o, total }: { o: any; total: number }) {

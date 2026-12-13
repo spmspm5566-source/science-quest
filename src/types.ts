@@ -8,7 +8,7 @@ export interface StageInfo {
   activeKind: string; inProgress: boolean; best: number | null; avg: number | null; counted: { score: number; passed: boolean; rule?: string } | null;
   coopBy: string[]; homeBlocked: boolean; prep: boolean;
 }
-export interface UnitInfo { unit: string; name: string; done: boolean | null; stages: StageInfo[] }
+export interface UnitInfo { unit: string; name: string; done: boolean | null; stages: StageInfo[]; kind?: string; members?: string[] }
 export interface InitData {
   me: { email: string; isTeacher: boolean; impersonating: boolean; teacherName: string; student: Student | null };
   term: string;
@@ -26,7 +26,7 @@ export interface PaperItem {
   qid: string; form: 'single' | 'numeric' | 'word_bank' | 'short'; stem: string; src: string; stemImgs: string[]; groupText: string; groupImgs: string[];
   options: { text: string; imgs: string[] }[]; chips?: string[]; segs?: string[];
 }
-export interface RevealInfo { hint?: boolean; answer?: string; detail?: string; concept: string; figs: string[] }
+export interface RevealInfo { hint?: boolean; answer?: string; detail?: string; concept: string; figs: string[]; from?: string }
 export interface Paper {
   attemptId: string; unit: string; unitName: string; stage: string; attemptNo: number; kind: string; practice: boolean;
   canReveal: boolean; canHint: boolean; revealed: Record<string, RevealInfo>; eighth: boolean; failsBefore: number;
@@ -36,6 +36,6 @@ export interface Mis { code: string; name: string; idea: string; correct: string
 export interface SubmitResult {
   unit: string; stage: string; attemptNo: number; score: number; correct: number; total: number; pass: number; passed: boolean;
   practice: boolean; kind: string; status: string; message: string; counted: { score: number; passed: boolean; rule?: string } | null;
-  wrong: { qid: string; stem: string; src: string; groupText: string; revealed: boolean; yourAnswer: string; rightAnswer: string; concept: string; misconception: Mis | null; detail: string; figs: string[] }[];
+  wrong: { qid: string; stem: string; src: string; groupText: string; revealed: boolean; yourAnswer: string; rightAnswer: string; concept: string; from?: string; misconception: Mis | null; detail: string; figs: string[] }[];
 }
 export interface ViewOpt { key: string; label: string }

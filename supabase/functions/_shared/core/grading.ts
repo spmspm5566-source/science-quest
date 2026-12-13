@@ -100,12 +100,16 @@ export function stageGrade(xs: Pick<Attempt, 'at' | 'score' | 'statusAfter'>[], 
 export const DEFAULT_BASES = [70, 76, 82, 88, 92];
 export const DEFAULT_SPANS = [5, 5, 5, 3, 8];
 export const DEFAULT_WEIGHTS = [1.5, 2.5, 3, 3, 3];
-/** 設定值「70,76,82,88,92」→ 5 個數；少於 5 個（舊 4 關設定）用預設 */
+/** 設定值「70,76,82,88,92」→ 和預設一樣多的數；個數不夠（舊 4 關設定）用預設 */
 export function numList(raw: unknown, d: number[]): number[] {
   const w = String(raw ?? '').split(/[,，、\s]+/).filter(x => x !== '').map(Number);
-  if (w.length < STAGES.length) return d.slice();
-  return STAGES.map((_, i) => (isNaN(w[i]) ? d[i] : w[i]));
+  if (w.length < d.length) return d.slice();
+  return d.map((x, i) => (isNaN(w[i]) ? x : w[i]));
 }
+/** 大單元複習成績（另成一筆，不算進平時成績；2026-12-13）：R1～R3 保底、級距、權重 */
+export const REVIEW_BASES = [70, 80, 90];
+export const REVIEW_SPANS = [9, 9, 10];
+export const REVIEW_WEIGHTS = [2, 3, 3];
 /**
  * 一個小單元的平時成績＝保底分＋級距×表現比例（老師 2026-12-11 定 5 關）。
  * gs＝單元各關（依序，沒有實驗關的單元不含 L4）的 stageGrade；names＝對應關卡。
@@ -136,9 +140,9 @@ export function examNoOf(date: string, dates: string[]): number {
 }
 /** 依單元實際有的關卡（例如沒有 L4）挑出對應的保底、級距、權重再算平時成績 */
 export function unitGradeFor(present: Stage[], byStage: Partial<Record<Stage, StageGrade | null>>,
-  bases = DEFAULT_BASES, spans = DEFAULT_SPANS, w = DEFAULT_WEIGHTS) {
-  const sts = STAGES.filter(s => present.includes(s));
-  const ix = sts.map(s => STAGES.indexOf(s));
+  bases = DEFAULT_BASES, spans = DEFAULT_SPANS, w = DEFAULT_WEIGHTS, order: readonly Stage[] = STAGES) {
+  const sts = order.filter(s => present.includes(s));
+  const ix = sts.map(s => order.indexOf(s));
   const gs = sts.map(s => byStage[s] ?? null);
   const pickI = (a: number[]) => ix.map(i => a[i]);
   return gs.some(Boolean) ? unitGrade(gs, pickI(bases), pickI(spans), pickI(w), sts) : null;

@@ -57,7 +57,7 @@ if (!args.includes('--only-images')) {
   if (!owner || !owner.includes('@')) throw new Error('請用 --owner 指定老師的學校 email（老師後台的管理者）');
   const read = (n: string) => JSON.parse(fs.readFileSync(path.join(DATA, n + '.json'), 'utf8'));
   const data: ImportData = {
-    units: read('units'), unit_stages: read('unit_stages'), concepts: read('concepts'), misconceptions: read('misconceptions'),
+    units: read('units'), unit_stages: read('unit_stages'), review_members: fs.existsSync(path.join(DATA, 'review_members.json')) ? read('review_members') : [], concepts: read('concepts'), misconceptions: read('misconceptions'),
     questions: read('questions'), question_templates: read('question_templates'),
     roster: fs.existsSync(path.join(DATA, 'roster.json')) ? read('roster') : [],
   };

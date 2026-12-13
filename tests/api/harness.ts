@@ -6,7 +6,7 @@ import { newPg, pgliteDb } from './pgliteDb.ts';
 import { importAll, type ImportData } from '../../scripts/import-lib.ts';
 import { handle, type Call } from '../../supabase/functions/api/handler.ts';
 import { dropBankCache, rowToQuestion } from '../../supabase/functions/api/context.ts';
-import { LETTERS, prepareBank, type Question } from '../../supabase/functions/_shared/core/index.ts';
+import { LETTERS, expandReviews, prepareBank, type Question } from '../../supabase/functions/_shared/core/index.ts';
 import type { Db } from '../../supabase/functions/_shared/db.ts';
 
 export const DIR = path.resolve(__dirname, '../../../系統/部署資料/新版匯入');
@@ -19,11 +19,14 @@ export async function setup() {
   dropBankCache();
   const db: Db = pgliteDb(await newPg());
   const data: ImportData = {
-    units: read('units'), unit_stages: read('unit_stages'), concepts: read('concepts'), misconceptions: read('misconceptions'),
+    units: read('units'), unit_stages: read('unit_stages'), review_members: read('review_members'), concepts: read('concepts'), misconceptions: read('misconceptions'),
     questions: read('questions'), question_templates: read('question_templates'), roster: read('roster'),
   };
   await importAll(db, data, { name: '測試國中', domain: DOMAIN, ownerEmail: TEACHER, ownerName: '老師' });
-  const bank: Record<string, Question> = Object.fromEntries(prepareBank(data.questions.map(rowToQuestion)).map(q => [q.id, q]));
+  const reviews: Record<string, string[]> = {};
+  (data.review_members || []).forEach(r => (reviews[r.review] ||= []).push(r.member));
+  const bank: Record<string, Question> = Object.fromEntries(expandReviews(prepareBank(data.questions.map(rowToQuestion)),
+    Object.entries(reviews).map(([code, members]) => ({ code, members }))).map(q => [q.id, q]));
   const clock = { now: Date.parse('2026-12-14T02:00:00Z') };   // 星期一 台灣 10:00
   const call = (email: string, action: string, args: Record<string, unknown> = {}, as?: string) =>
     handle({ db, now: clock.now, images: async names => Object.fromEntries(names.map(n => [n, 'https://img/' + n])) }, email, { action, args, as } as Call);

@@ -1,7 +1,7 @@
 // 組卷與練習開關：每關的共同卷（一次組卷、重新組卷）、練習中／挑戰中
 import { useState } from 'react';
 import { call } from '../api.ts';
-import { Btn, Card, ErrorBox, Loading, Muted, cx, errMsg, fmtTime, stageName, useUi } from '../ui.tsx';
+import { Btn, Card, ErrorBox, Loading, Muted, cx, errMsg, fmtTime, stageName, useUi, Rich } from '../ui.tsx';
 import { ViewBar } from './Teacher.tsx';
 import { useDashboard } from './Progress.tsx';
 
@@ -70,7 +70,7 @@ export function Papers() {
       </table></div>
       {list && <div className="mt-4">
         <h3 className="mb-2 font-bold">{stageName(list.stage)} 新的共同卷（{list.items.length} 題）</h3>
-        <ol className="list-decimal pl-6 text-[15px]">{list.items.map(x => <li key={x.qid} className="my-1">{x.stem}… <span className="text-xs text-muted">{x.concept}</span></li>)}</ol>
+        <ol className="list-decimal pl-6 text-[15px]">{list.items.map(x => <li key={x.qid} className="my-1"><Rich text={x.stem} />… <span className="text-xs text-muted">{x.concept}</span></li>)}</ol>
       </div>}
     </Card>
   </>;

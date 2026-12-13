@@ -5,6 +5,11 @@ import { ApiError } from './api.ts';
 
 export const stageName = (s: string) => STAGE_NAMES[s as Stage] || s;
 export const errMsg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
+/** 題目文字：<u>人名</u> 顯示成畫底線（人名、地名等專有名詞，2026-12-13 老師要求）；其他文字照原樣，不用 innerHTML */
+export function Rich({ text }: { text?: string | null }) {
+  const parts = String(text ?? '').split(/<u>(.*?)<\/u>/);
+  return <>{parts.map((p, i) => (i % 2 ? <u key={i} className="underline-offset-4">{p}</u> : p))}</>;
+}
 export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
 
 export function fmtTime(t: number | string | null | undefined) {
