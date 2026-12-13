@@ -182,7 +182,7 @@ export async function dashboard(req: Req, me: Me, a: Row) {
     gks.forEach(gk => stages.forEach(st => {
       const waiting = progress.filter(p => p.gk === gk && p.cells[st].status === ST.COOP).map(p => p.name);
       if (waiting.length) pendingCoop.push({ gk, group: gLabel(gk), stage: st, names: waiting,
-        confirmers: req.groupMembers(gk).filter(m => req.isCoopRole(m.role) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name) });
+        confirmers: (ms => ms.filter(m => req.canCoop(m, ms) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name))(req.groupMembers(gk)) });
     }));
   }
   const prepCls = v ? v.cls : '全部';

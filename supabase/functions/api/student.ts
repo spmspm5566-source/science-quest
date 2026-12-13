@@ -160,6 +160,7 @@ export async function init(req: Req, me: Me, real: string) {
     }
   }
   if (!s) return out;
+  if (!me.impersonating) await markSeen(req, s);
   out.roles = ROLES; out.groupMax = num(req.cfg, '組別上限'); out.period = req.period; out.eighthSkip = req.eighthSkip(s);
   if (s.needGroup) return out;
 
@@ -170,8 +171,8 @@ export async function init(req: Req, me: Me, real: string) {
   const [h, active] = await Promise.all([
     History.load(req, s.key), req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key }),
   ]);
-  const canCoop = !!s.gk && req.isCoopRole(s.role);
-  const coopers = (unit: string, st: Stage) => mates.filter(m => req.isCoopRole(m.role) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name);
+  const canCoop = !!s.gk && req.canCoop(s, mates);
+  const coopers = (unit: string, st: Stage) => mates.filter(m => req.canCoop(m, mates) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name);
   out.units = units.map(u => {
     const sm = req.statusMap(s.key, u);
     return {
@@ -206,6 +207,15 @@ export async function init(req: Req, me: Me, real: string) {
     });
   });
   return out;
+}
+
+/** 記下學生今天登入過（判斷組長、準組長缺席用），一天只寫一次 */
+async function markSeen(req: Req, s: Stu) {
+  if (req.seenToday(s.key)) return;
+  const r = req.rosterOfKey(s.key);
+  if (!r) return;
+  r.last_seen = req.iso;
+  await req.db.update('roster', { id: r.id }, { last_seen: req.iso });
 }
 
 // ---------- 綁定座號 ----------
@@ -499,10 +509,10 @@ export async function group(req: Req, me: Me) {
   await req.progressOf(members.map(m => m.key));
   const units = req.unitsFor(req.gradeOf(s));
   return {
-    group: s.group, groupLabel: gLabel(s.gk), canCoop: req.isCoopRole(s.role),
+    group: s.group, groupLabel: gLabel(s.gk), canCoop: req.canCoop(s, members),
     units: units.map(u => ({ unit: u, name: req.unitName(u), stages: req.stagesOf(u) })),
     confirm: Object.fromEntries(units.map(u => [u, Object.fromEntries(req.stagesOf(u).map(st => {
-      const ok = members.filter(m => req.isCoopRole(m.role) && req.statusMap(m.key, u)[st] === ST.PASS);
+      const ok = members.filter(m => req.canCoop(m, members) && req.statusMap(m.key, u)[st] === ST.PASS);
       return [st, { me: ok.some(m => m.key === s.key), anyone: ok.map(m => m.name) }];
     }))])),
     members: members.map(m => ({ name: m.name, seat: m.seat, role: m.role, status: Object.fromEntries(units.map(u => [u, req.statusMap(m.key, u)])) })),
@@ -529,7 +539,7 @@ export async function coopDone(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const unit = String(a.unit), stage = String(a.stage) as Stage;
   if (!s.gk) fail('第八節不分組，不用共學');
-  if (!req.isCoopRole(s.role)) fail('只有' + (req.cfg['共學確認角色'] || '組長') + '可以按「本組共學完成」');
+  if (!req.canCoop(s, req.groupMembers(s.gk))) fail(req.coopRule());
   await req.progressOf([s.key]);
   if (req.statusMap(s.key, unit)[stage] !== ST.PASS) fail('你還沒通過「' + stageName(stage) + '」，要自己先過關才能確認共學；這一關的共學請老師確認');
   const names = await unlockCoop(req, s.gk, unit, stage, s.key, s.name);

@@ -1,4 +1,4 @@
-// 本組：組員各關狀態；組長、準組長按「本組共學完成」解鎖待共學的組員
+// 本組：組員各關狀態；組長、準組長（今天都缺席時由助教）按「本組共學完成」解鎖待共學的組員
 import { useState } from 'react';
 import { call } from '../api.ts';
 import { Btn, Card, Chip, ErrorBox, Loading, Muted, Select, errMsg, stageName, useLoad, useUi } from '../ui.tsx';
@@ -47,7 +47,7 @@ export function GroupView({ onChanged }: { onChanged: () => void }) {
           <div key={st} className="my-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <span className="flex-1"><b>{stageName(st)}</b>：{waiting.map((m: any) => m.name).join('、')} 待共學</span>
             {d.canCoop && c.me ? <Btn small kind="warn" onClick={() => done(st)}>本組共學完成</Btn>
-              : <span className="text-sm text-muted">{c.anyone.length ? '共學後請 ' + c.anyone.join('、') + ' 按確認' : '組內還沒有過關的組長，共學後請老師確認'}</span>}
+              : <span className="text-sm text-muted">{c.anyone.length ? '共學後請 ' + c.anyone.join('、') + ' 按確認' : '組內還沒有能確認的人（已過關的組長、準組長，或他們缺席時的助教），共學後請老師確認'}</span>}
           </div>
         );
       })}

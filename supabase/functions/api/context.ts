@@ -10,7 +10,7 @@ export const fail = (msg: string): never => { throw new UserError(msg); };
 
 // ---------- 設定 ----------
 export const DEFAULT_CONFIG: Record<string, string> = {
-  '每卷題數': '10', '預設及格分數': '80', '錯題上限比例': '0.7', '共學確認角色': '組長,準組長', '目前分組期間': '1',
+  '每卷題數': '10', '預設及格分數': '80', '錯題上限比例': '0.7', '共學確認角色': '組長,準組長', '共學代理角色': '助教', '目前分組期間': '1',
   '本節課有效時數': '3', '組別上限': '10', '上課日': '一二三四五', '在校時段': '08:00-17:00', '實驗關': '是', '實驗關最少題數': '5',
   '段考日期': '', '詞庫填空': '是', '複習考日期': '', '段考加權期': '14,2', '複習考加權期': '14,7', '暑期輔導期間': '07-01~08-31',
   '第八節可跳過待共學': '是', '平時成績保底': '70,76,82,88,92', '平時成績級距': '5,5,5,3,8', '表現權重': '1.5,2.5,3,3,3',
@@ -288,6 +288,21 @@ export class Req {
     return r?.mode === '練習中';
   }
   isCoopRole(role: string) { return splitList(this.cfg['共學確認角色'] || '組長').some(r => role.includes(r)); }
+  isProxyRole(role: string) { return splitList(this.cfg['共學代理角色'] || '').some(r => role.includes(r)); }
+  /** 今天（台灣日期）有登入過系統 */
+  seenToday(key: string) {
+    const t = this.rosterOfKey(key)?.last_seen;
+    return !!t && taipeiDate(Date.parse(t)) === taipeiDate(this.now);
+  }
+  /** 能不能按「本組共學完成」：組長、準組長；他們今天都沒登入（缺席）時，助教也可以 */
+  canCoop(m: { key: string; role: string }, members: { key: string; role: string }[]) {
+    if (this.isCoopRole(m.role)) return true;
+    return this.isProxyRole(m.role) && !members.some(x => x.key !== m.key && this.isCoopRole(x.role) && this.seenToday(x.key));
+  }
+  coopRule() {
+    const proxy = this.cfg['共學代理角色'] || '';
+    return '只有' + (this.cfg['共學確認角色'] || '組長') + '可以按「本組共學完成」' + (proxy ? '；他們今天都沒登入時，' + proxy + '也可以按' : '');
+  }
   /** 第八節可以跳過待共學 */
   eighthSkip(s: Stu) { return s.scene === SCENE.EIGHTH && this.cfg['第八節可跳過待共學'] !== '否'; }
 }

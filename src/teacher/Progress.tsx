@@ -39,7 +39,7 @@ export function Progress() {
         {d.pendingCoop.map((p: any) => (
           <div key={p.gk + p.stage} className="my-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <span className="flex-1"><b>{p.group}・{stageName(p.stage)}</b>：{p.names.join('、')}
-              <span className="block text-sm text-muted">{p.confirmers.length ? '可由 ' + p.confirmers.join('、') + ' 確認' : '組內沒有已過關的組長，需要老師確認'}</span></span>
+              <span className="block text-sm text-muted">{p.confirmers.length ? '可由 ' + p.confirmers.join('、') + ' 確認' : '組內沒有能確認的人，請老師確認'}</span></span>
             <Btn small kind="warn" onClick={() => coop(p)}>老師確認共學</Btn>
           </div>
         ))}

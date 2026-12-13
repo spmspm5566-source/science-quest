@@ -52,7 +52,7 @@ function Login({ onDone }: { onDone: () => void }) {
     <div className="mx-auto max-w-md">
       <Card title="登入">
         {!MOCK && <>
-          <p className="mb-4 leading-relaxed">請用<b>學校的 Google 帳號</b>登入。第一次登入要選自己的班級和座號，老師確認後就能開始闖關。</p>
+          <p className="mb-4 leading-relaxed">請用<b>學校的 Google 帳號</b>登入。第一次登入要選自己的班級和座號，老師確認後，再選這次的組別和角色，就能開始闖關。</p>
           <Btn className="w-full" onClick={() => go()}>用 Google 帳號登入</Btn>
         </>}
         {MOCK && <>
