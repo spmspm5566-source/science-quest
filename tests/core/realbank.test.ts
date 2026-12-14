@@ -21,7 +21,7 @@ describe.skipIf(!has)('真實題庫', () => {
   const raw = has ? load() : [];
   const bank = prepareBank(raw);
   it('題數、詞庫題、排除題和舊版一致', () => {
-    expect(raw.length).toBe(3539);   // 2026-12-14：第七章＋R3（R9-SKY、R8-HEAT、R8-MATTER）
+    expect(raw.length).toBe(3567);   // 2026-12-14：第七章＋R3（R9-SKY、R8-HEAT、R8-MATTER、R9-ELEC）
     expect(bank.filter(q => q.form === 'word_bank').length).toBe(166);   // 2232 題時 118（舊版 119，老師刪了 0402-S52）；加第七章後 166（0703H-228 沒有干擾詞卡，維持簡答）
     expect(raw.filter(q => q.autoPaper && metaOptQ(q)).length).toBe(32);   // 和舊版 metaOptQ_ 對目前題庫的結果相同
   });
