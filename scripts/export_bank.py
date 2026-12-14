@@ -109,12 +109,20 @@ def add_r3(code, questions, unit_stages, concept_codes):
         print(f"{code} R3：引用 {len(mod.PICKS)} 題、AI出題 {len(new) - len(mod.PICKS)} 題（{f.name}）")
 
 
-def apply_curriculum(questions):
-    """108 課綱（工具/課綱標記.py）：PATCH 改舊名詞、EXPL 換詳解、OLD 舊綱題改 L5 並加題型「舊課綱」"""
+def _load_kg():
     import importlib.util
     spec = importlib.util.spec_from_file_location("kg", ROOT / "工具/課綱標記.py")
     kg = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(kg)
+    return kg
+
+
+KG = _load_kg()
+
+
+def apply_curriculum(questions):
+    """108 課綱（工具/課綱標記.py）：PATCH 改舊名詞、EXPL 換詳解、OLD 舊綱題改 L5 並加題型「舊課綱」"""
+    kg = KG
     byid = {q["id"]: q for q in questions}
     for qid in list(kg.OLD) + list(kg.PATCH) + list(kg.EXPL):
         if qid not in byid:
@@ -253,6 +261,9 @@ def main():
                  "name": s(d["觀念"]), "figures": lst(d["圖解"])} for d in rows(wb["觀念"])]
     mis = [{"code": s(d["迷思代碼"]), "name": s(d["迷思名稱"]), "student_idea": s(d["學生常見想法"]),
             "correct_idea": s(d["正確觀念"])} for d in rows(wb["迷思概念"])]
+    for m in mis:  # 108 課綱：迷思說明改成新綱（工具/課綱標記.py MIS）
+        if m["code"] in KG.MIS:
+            m["name"], m["student_idea"], m["correct_idea"] = KG.MIS[m["code"]]
     tpls = []
     for d in rows(wb["類題範本"]):
         uname = s(d["單元"])
