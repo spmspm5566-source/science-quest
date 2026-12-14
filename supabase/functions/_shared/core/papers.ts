@@ -6,14 +6,23 @@ import { genFromTemplate } from './templates.ts';
 import { pick, shuffle, unique } from './util.ts';
 import type { WrongItem } from './wrong.ts';
 
+/** 舊課綱題（題型含「舊課綱」，只在 L5）每份卷最多幾題（老師 2026-12-14：少量給程度好的學生練習） */
+export const OLD_MAX = 2;
+export const isOld = (q: Question) => q.types.includes('舊課綱');
+
 /** 已選的題目與用過的同題群組 */
 export class Picker {
   chosen: string[] = [];
   usedDup: Record<string, boolean> = {};
+  old = 0;
   can(q: Question | undefined): boolean {
-    return !!q && !this.chosen.includes(q.id) && !(q.dupGroup && this.usedDup[q.dupGroup]);
+    return !!q && !this.chosen.includes(q.id) && !(q.dupGroup && this.usedDup[q.dupGroup])
+      && !(isOld(q) && this.old >= OLD_MAX);
   }
-  take(q: Question) { this.chosen.push(q.id); if (q.dupGroup) this.usedDup[q.dupGroup] = true; }
+  take(q: Question) {
+    this.chosen.push(q.id); if (q.dupGroup) this.usedDup[q.dupGroup] = true;
+    if (isOld(q)) this.old++;
+  }
   /** 依觀念輪流抽題，直到總數 n；大單元複習的引用題先依原單元（節）輪流，各節平均 */
   balanced(candidates: Question[], n: number) {
     const byConcept: Record<string, Question[]> = {};

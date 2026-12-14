@@ -121,6 +121,18 @@ describe('組卷', () => {
     expect(commonPaper(bank, by, '0402', 'L2', 10, null).ids.length).toBe(10);
     expect(() => commonPaper(bank, by, '0402', 'L5', 10, null)).toThrow();
   });
+  it('舊課綱題每份卷最多 2 題', () => {
+    const b5 = [
+      ...Array.from({ length: 8 }, (_, i) => Q({ id: 'o' + i, stage: 'L5', concept: 'C' + i, types: ['概念', '舊課綱'] })),
+      ...Array.from({ length: 4 }, (_, i) => Q({ id: 'n' + i, stage: 'L5', concept: 'N' + i })),
+    ];
+    const b5by = Object.fromEntries(b5.map(q => [q.id, q]));
+    for (let k = 0; k < 10; k++) {
+      const ids = commonPaper(b5, b5by, '0402', 'L5', 10, null).ids;
+      expect(ids.filter(id => id.startsWith('o')).length).toBe(2);
+      expect(ids.length).toBe(6);
+    }
+  });
   it('同觀念加題數量', () => {
     expect(sameConceptExtra(2, 2, 10)).toBe(2);
     expect(sameConceptExtra(5, 3, 10)).toBe(1);

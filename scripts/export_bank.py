@@ -72,6 +72,8 @@ def add_r3(code, questions, unit_stages, concept_codes):
                 raise ValueError(f"{f.name} PICKS 找不到題目：{qid}")
             if not q["auto_paper"]:
                 raise ValueError(f"{f.name} PICKS 不能用不自動組卷的題目：{qid}")
+            if "舊課綱" in q["types"]:
+                raise ValueError(f"{f.name} PICKS 不能用舊課綱題：{qid}")
             new.append({**q, "id": code + "~" + qid, "unit": code, "stage": "R3", "concept": cs[0], "concepts": cs,
                         "dup_group": code + ":" + q["dup_group"] if q["dup_group"] else ""})
         for gid, gtext, items in mod.GROUPS:
@@ -105,6 +107,39 @@ def add_r3(code, questions, unit_stages, concept_codes):
         unit_stages.append({"org_id": None, "unit": code, "stage": "R3", "ord": 3,
                             "pass_score": None, "per_paper": None, "open": False})
         print(f"{code} R3：引用 {len(mod.PICKS)} 題、AI出題 {len(new) - len(mod.PICKS)} 題（{f.name}）")
+
+
+def apply_curriculum(questions):
+    """108 課綱（工具/課綱標記.py）：PATCH 改舊名詞、EXPL 換詳解、OLD 舊綱題改 L5 並加題型「舊課綱」"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kg", ROOT / "工具/課綱標記.py")
+    kg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kg)
+    byid = {q["id"]: q for q in questions}
+    for qid in list(kg.OLD) + list(kg.PATCH) + list(kg.EXPL):
+        if qid not in byid:
+            raise ValueError(f"課綱標記.py 找不到題目：{qid}")
+    for qid, pairs in kg.PATCH.items():
+        q = byid[qid]
+        for old, new in pairs:
+            n = 0
+            for k in ("group_text", "stem", "explanation"):
+                n += q[k].count(old)
+                q[k] = q[k].replace(old, new)
+            for o in q["options"]:
+                n += o["text"].count(old)
+                o["text"] = o["text"].replace(old, new)
+            if not n:
+                raise ValueError(f"課綱標記.py PATCH {qid} 找不到「{old}」")
+    for qid, e in kg.EXPL.items():
+        byid[qid]["explanation"] = e
+    for qid, why in kg.OLD.items():
+        q = byid[qid]
+        q["stage"] = "L5"
+        if "舊課綱" not in q["types"]:
+            q["types"] = q["types"] + ["舊課綱"]
+        q["note"] = (q["note"] + "；" if q["note"] else "") + "舊課綱：" + why
+    print(f"課綱標記：舊課綱 {len(kg.OLD)} 題改 L5、改名詞 {len(kg.PATCH)} 題、換詳解 {len(kg.EXPL)} 題")
 
 
 def _load_ul():
@@ -173,6 +208,7 @@ def main():
             "concepts": [],
         })
 
+    apply_curriculum(questions)
     for q in questions:
         underline_q(q)
 

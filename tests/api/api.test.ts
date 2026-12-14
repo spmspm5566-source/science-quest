@@ -69,7 +69,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
   }, 120_000);
 
   it('匯入：題數、名單、重複匯入不會多出資料', async () => {
-    expect((await db.select('questions')).length).toBe(3567);
+    expect((await db.select('questions')).length).toBe(3565);
     expect((await db.select('roster')).length).toBe(125);
     expect((await db.select('organizations')).length).toBe(1);
   });
