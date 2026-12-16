@@ -21,7 +21,7 @@ describe.skipIf(!has)('真實題庫', () => {
   const raw = has ? load() : [];
   const bank = prepareBank(raw);
   it('題數、詞庫題、排除題和舊版一致', () => {
-    expect(raw.length).toBe(3709);   // 2026-12-16：加 0701/0702/0703 L0 背誦 52+48+44 格；2026-12-15：108 課綱調整後（刪 0403-S04、R3 拿掉 0703KJ-023）
+    expect(raw.length).toBe(3721);   // 2026-12-16：加 0701/0702/0703 L0 背誦 52+48+56 格；2026-12-15：108 課綱調整後（刪 0403-S04、R3 拿掉 0703KJ-023）
     expect(bank.filter(q => q.form === 'word_bank').length).toBe(165);   // 2232 題時 118（舊版 119，老師刪了 0402-S52）；加第七章後 166（0703H-228 沒有干擾詞卡，維持簡答）；2026-12-15 0404-S45 改選擇題 → 165
     expect(raw.filter(q => q.autoPaper && metaOptQ(q)).length).toBe(32);   // 和舊版 metaOptQ_ 對目前題庫的結果相同
   });
