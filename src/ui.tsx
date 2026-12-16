@@ -81,9 +81,9 @@ export function Select({ value, onChange, options, className, label }: {
     </label>
   );
 }
-/** 單元選單：先選冊別（二上、二下、三上、三下、總複習），再選單元（2026-12-17 老師要求，單元多時好選）。
+/** 單元選單：先選冊別（二上、二下、三上、三下、理化總複習、地科總複習），再選單元（2026-12-17 老師要求，單元多時好選）。
  *  只有一個冊別或沒有 term 時就是一般的單一選單；allUnits 有給時冊別選單第一項＝全部單元（value ''） */
-const TERM_ORDER = ['一上', '一下', '二上', '二下', '三上', '三下', '總複習'];
+const TERM_ORDER = ['一上', '一下', '二上', '二下', '三上', '三下', '理化總複習', '生物總複習', '地科總複習', '總複習'];
 export function UnitPicker({ units, value, onChange, allUnits, className, label }: {
   units: { unit: string; name: string; term?: string; kind?: string }[]; value: string; onChange: (v: string) => void;
   allUnits?: string; className?: string; label?: (u: { unit: string; name: string; kind?: string }) => string;
