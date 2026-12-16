@@ -74,7 +74,7 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
             <div className="text-sm text-muted">已作答 {done} / {total}</div>
             <div className="h-2 overflow-hidden rounded bg-slate-200"><div className="h-full bg-brand" style={{ width: (total ? done / total * 100 : 0) + '%' }} /></div>
           </div>
-          <Btn kind="ghost" onClick={onLeave}>← 離開</Btn>
+          <Btn kind="ghost" className="border-2 border-brand" onClick={onLeave}>← 離開</Btn>
           <Btn disabled={busy} onClick={tryFinish}>交卷</Btn>
         </div>
       </div>
