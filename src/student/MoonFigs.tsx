@@ -62,14 +62,16 @@ function Orbit({ sunRight }: { sunRight: boolean }) {
 
 /**
  * 地球繞太陽公轉圖（7-2，老師 2026-12-16）：由北極上空斜看，四個位置固定標 A（後）B（左）C（前）D（右），不標公轉方向。
+ * [[公轉:地軸向右上:甲乙丙丁]] 可換代號（選擇題用甲乙丙丁，免得和選項 A～D 混淆）。
  * 地軸向右上（tiltRight）時夏至在 B、冬至在 D；向左上時夏至在 D、冬至在 B（逆時鐘：D→A→B→C）。
  */
-function Revolution({ tiltRight }: { tiltRight: boolean }) {
+function Revolution({ tiltRight, labels = 'ABCD' }: { tiltRight: boolean; labels?: string }) {
   const cx = 130, cy = 100, rx = 100, ry = 50, r = 13, L = 22, side = tiltRight ? -1 : 1;
+  const L4 = [...labels].length === 4 ? [...labels] : [...'ABCD'];
   const tx = Math.sin(23.5 * Math.PI / 180) * L * (tiltRight ? 1 : -1), ty = Math.cos(23.5 * Math.PI / 180) * L;
   const pos: [string, number, number, number, number][] = [
-    ['A', cx, cy - ry, cx + side * 28, cy - ry + 5], ['B', cx - rx, cy, cx - rx - 24, cy + 5],
-    ['C', cx, cy + ry, cx, cy + ry + 32], ['D', cx + rx, cy, cx + rx + 24, cy + 5]];
+    [L4[0], cx, cy - ry, cx + side * 28, cy - ry + 5], [L4[1], cx - rx, cy, cx - rx - 24, cy + 5],
+    [L4[2], cx, cy + ry, cx, cy + ry + 32], [L4[3], cx + rx, cy, cx + rx + 24, cy + 5]];
   return (
     <svg width="100%" viewBox="0 0 260 195" style={{ maxWidth: 380 }} aria-hidden="true">
       <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="#94a3b8" strokeDasharray="4 3" />
@@ -92,7 +94,7 @@ function Revolution({ tiltRight }: { tiltRight: boolean }) {
 }
 
 export function ClozeFig({ spec }: { spec: string }) {
-  const [kind, list = ''] = spec.split(':');
+  const [kind, list = '', labels] = spec.split(':');
   if (kind === '軌道') return (
     <span className="my-1 block rounded-lg border border-line bg-slate-50 p-2 text-center">
       <span className="flex justify-center"><Orbit sunRight={!list.includes('左')} /></span>
@@ -101,7 +103,7 @@ export function ClozeFig({ spec }: { spec: string }) {
   );
   if (kind === '公轉') return (
     <span className="my-1 block rounded-lg border border-line bg-slate-50 p-2 text-center">
-      <span className="flex justify-center"><Revolution tiltRight={!list.includes('左')} /></span>
+      <span className="flex justify-center"><Revolution tiltRight={!list.includes('左')} labels={labels} /></span>
       <span className="block text-xs text-slate-500">（由北極上空斜看；紅線是地軸）</span>
     </span>
   );

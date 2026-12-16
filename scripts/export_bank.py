@@ -109,6 +109,30 @@ def add_r3(code, questions, unit_stages, concept_codes):
         print(f"{code} R3：引用 {len(mod.PICKS)} 題、AI出題 {len(new) - len(mod.PICKS)} 題（{f.name}）")
 
 
+def add_ai(questions):
+    """單元的 AI 原創選擇題（2026-12-16 起）：工具/AI題_*.py 的 ITEMS，
+    每題 (ID 後綴, 同題群組, 題幹, [A,B,C,D], 答案, [迷思A~D], 觀念, 難易度, 詳解)；放 L3 知識應用。"""
+    import importlib.util
+    for f in sorted((ROOT / "工具").glob("AI題_*.py")):
+        spec = importlib.util.spec_from_file_location("ai_" + f.stem, f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        reviewed = getattr(mod, "REVIEWED", False)
+        for sfx, dup, stem, opts, ans, mis, concept, diff, expl in mod.ITEMS:
+            if len(opts) != 4 or len(mis) != 4 or ans not in "ABCD" or len(set(opts)) != 4:
+                raise ValueError(f"{f.name} {sfx} 選項／迷思／答案格式不對")
+            questions.append({
+                "id": f"{mod.UNIT}-AI-{sfx}", "unit": mod.UNIT, "stage": getattr(mod, "STAGE", "L3"), "form": "single", "types": ["素養"],
+                "concept": concept, "stem": stem, "stem_images": [], "group_id": "", "group_text": "", "group_images": [],
+                "options": [{"text": t, "images": [], "misconception": m} for t, m in zip(opts, mis)],
+                "answer": ans, "tolerance": 0.0, "explanation": expl, "explanation_images": [],
+                "explanation_source": "AI出題（老師已審）" if reviewed else "AI出題（待審）",
+                "dup_group": dup, "auto_paper": True, "difficulty": diff,
+                "source_type": "AI出題", "source_name": "Claude", "year": "", "adapted": False,
+                "note": "AI 原創圖形題（" + f.stem + "）", "status": "PUBLISHED", "concepts": []})
+        print(f"{mod.UNIT} AI 選擇題：{len(mod.ITEMS)} 題（{f.name}）")
+
+
 def add_recite(questions):
     """L0 背誦（2026-12-16 老師決定）：工具/背誦_*.py 的學習單，每一格一題（form＝cloze）。
     題幹＝整句（{{答案}} 標出所有格子），答案＝這一格（| 分開可接受的寫法），同題群組＝同一句。"""
@@ -256,6 +280,7 @@ def main():
     apply_curriculum(questions)
     for q in questions:
         underline_q(q)
+    add_ai(questions)
     recite = add_recite(questions)
 
     # 闖關設定：只有特別設定（例如舊綱題不開放）的單元會有列；其餘依題庫自動產生

@@ -13,7 +13,7 @@ import {
 import { type Me, History, checkGroup, commonIds, gradeOf, qFigs, recordsOf, toAttempt, toDetail, unlockCoop, wrongOf } from './student.ts';
 
 /** 截斷題幹前先拿掉底線標記，避免切在 <u> 中間 */
-const noU = (s: string) => s.replace(/<\/?u>/g, '');
+const noU = (s: string) => s.replace(/<\/?u>/g, '').replace(/\[\[.*?\]\]/g, '（圖）');   // 清單只顯示前 60 字，圖標記換成（圖）
 
 export const LIVE_UNIT = '課堂練習';
 const SLOTS = ['原班', '第八節', '菁英班', '未上課'];

@@ -2,13 +2,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { STAGE_NAMES, type Stage } from '../supabase/functions/_shared/core/types.ts';
 import { ApiError } from './api.ts';
+import { ClozeFig } from './student/MoonFigs.tsx';
 
 export const stageName = (s: string) => STAGE_NAMES[s as Stage] || s;
 export const errMsg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
-/** 題目文字：<u>人名</u> 顯示成畫底線（人名、地名等專有名詞，2026-12-13 老師要求）；其他文字照原樣，不用 innerHTML */
+/** 題目文字：<u>人名</u> 顯示成畫底線（人名、地名等專有名詞，2026-12-13 老師要求）；[[公轉:…]] 這類標記畫成圖（2026-12-16）；其他文字照原樣，不用 innerHTML */
 export function Rich({ text }: { text?: string | null }) {
-  const parts = String(text ?? '').split(/<u>(.*?)<\/u>/);
-  return <>{parts.map((p, i) => (i % 2 ? <u key={i} className="underline-offset-4">{p}</u> : p))}</>;
+  const figs = String(text ?? '').split(/\[\[(.+?)\]\]/);
+  return <>{figs.map((f, j) => (j % 2 ? <ClozeFig key={'f' + j} spec={f} /> : f.split(/<u>(.*?)<\/u>/).map((p, i) => (i % 2 ? <u key={j + '-' + i} className="underline-offset-4">{p}</u> : p))))}</>;
 }
 export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
 
