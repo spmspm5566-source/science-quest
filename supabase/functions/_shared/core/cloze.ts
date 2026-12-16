@@ -6,15 +6,17 @@ import { shuffle } from './util.ts';
 import type { StageGrade } from './grading.ts';
 
 export const CLOZE_RE = /\{\{(.+?)\}\}/g;
+/** 格子 {{答案}} 或圖 [[月相:新月,眉月,…]]（2026-12-16 月相排序題，圖由前端畫，依序標 A、B、C…） */
+const PART_RE = /\{\{(.+?)\}\}|\[\[(.+?)\]\]/g;
 
-/** 句子拆成文字與格子：{ t } 或 { k（第幾格，0 起算）, ans（第一種寫法） } */
-export type ClozePart = { t: string } | { k: number; ans: string };
+/** 句子拆成文字、格子、圖：{ t } 或 { k（第幾格，0 起算）, ans（第一種寫法） } 或 { fig } */
+export type ClozePart = { t: string } | { k: number; ans: string } | { fig: string };
 export function clozeParts(stem: string): ClozePart[] {
   const out: ClozePart[] = [];
   let last = 0, k = 0;
-  for (const m of stem.matchAll(CLOZE_RE)) {
+  for (const m of stem.matchAll(PART_RE)) {
     if (m.index! > last) out.push({ t: stem.slice(last, m.index) });
-    out.push({ k: k++, ans: m[1].split('|')[0].trim() });
+    out.push(m[1] !== undefined ? { k: k++, ans: m[1].split('|')[0].trim() } : { fig: m[2].trim() });
     last = m.index! + m[0].length;
   }
   if (last < stem.length) out.push({ t: stem.slice(last) });
@@ -26,7 +28,7 @@ export const clozeAnswers = (q: Question) => q.answer.split('|').map(x => x.trim
 /** 句子裡這一格空著、其他格填好答案（錯題回顧用） */
 export function clozeStem(q: Question): string {
   const i = clozeIdx(q);
-  return clozeParts(q.stem).map(p => ('t' in p ? p.t : p.k === i ? '（　　）' : p.ans)).join('');
+  return clozeParts(q.stem).map(p => ('t' in p ? p.t : 'fig' in p ? '（看圖）' : p.k === i ? '（　　）' : p.ans)).join('');
 }
 
 /** 比對用：去空白、全形英數轉半形、大小寫不分 */
@@ -43,7 +45,10 @@ export function clozeCorrect(q: Question, given: string): boolean {
   const parts = clozeParts(q.stem), i = parts.findIndex(p => 'k' in p && p.k === clozeIdx(q));
   const before = i > 0 && 't' in parts[i - 1] ? normAns((parts[i - 1] as { t: string }).t).slice(-1) : '';
   const after = i >= 0 && i + 1 < parts.length && 't' in parts[i + 1] ? normAns((parts[i + 1] as { t: string }).t).slice(0, 1) : '';
-  return clozeAnswers(q).map(normAns).some(a => g === a || (!!after && g === a + after) || (!!before && g === before + a));
+  const letters = (x: string) => x.replace(/[^a-z]/g, '');
+  return clozeAnswers(q).map(normAns).some(a => g === a ||
+    (/^[a-z]{3,}$/.test(a) && letters(g) === a) ||   // 代號排序（例如 DBFACE）：可寫 D→B→F…、d,b,f…
+    (!!after && g === a + after) || (!!before && g === before + a));
 }
 
 /**
@@ -66,7 +71,7 @@ export function clozePaper(pool: Question[], n: number, prefer: string[] = []): 
 /** 作答頁：抽到的格子依句子分組；沒抽到的格子直接顯示答案 */
 /** 句子在段落裡的編號（ID 0702-B102 → 2） */
 export const sentNo = (sid: string) => Number((sid.match(/-B\d(\d\d)$/) || [])[1]) || 0;
-export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string } | { a: string })[] }
+export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string } | { a: string } | { fig: string })[] }
 export function clozeGroups(ids: string[], byId: Record<string, Question>, pool: Question[]): ClozeGroup[] {
   const out: ClozeGroup[] = [];
   const asked = new Set(ids);
@@ -78,6 +83,7 @@ export function clozeGroups(ids: string[], byId: Record<string, Question>, pool:
       head: q.groupText, sid, no: sentNo(sid),
       parts: clozeParts(q.stem).map(p => {
         if ('t' in p) return { t: p.t };
+        if ('fig' in p) return { fig: p.fig };
         const s = sibs.find(x => clozeIdx(x) === p.k);
         return s && asked.has(s.id) ? { qid: s.id } : { a: p.ans };
       }),
@@ -89,7 +95,7 @@ export function clozeGroups(ids: string[], byId: Record<string, Question>, pool:
 export function reciteSheet(pool: Question[]) {
   const seen = new Set<string>();
   return pool.filter(q => { const s = q.dupGroup || q.id; if (seen.has(s)) return false; seen.add(s); return true; })
-    .map(q => ({ head: q.groupText, no: sentNo(q.dupGroup || q.id), parts: clozeParts(q.stem).map(p => ('t' in p ? { t: p.t } : { a: p.ans })) }));
+    .map(q => ({ head: q.groupText, no: sentNo(q.dupGroup || q.id), parts: clozeParts(q.stem).map(p => ('t' in p ? { t: p.t } : 'fig' in p ? { fig: p.fig } : { a: p.ans })) }));
 }
 
 /**

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { call } from '../api.ts';
 import type { ClozeGroup, Paper, PaperItem, RevealInfo, SubmitResult } from '../types.ts';
 import { Btn, Card, Figs, Imgs, Input, Modal, Muted, cx, errMsg, stageName, useUi, Rich } from '../ui.tsx';
+import { ClozeFig } from './MoonFigs.tsx';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const KIND_LABEL: Record<string, string> = { practice: '重複練習', wrong: '錯題加強', review: '綜合複習', prep: '練習時間（不計分、不影響過關）' };
@@ -195,6 +196,7 @@ function ClozeSheet({ groups, ans, set }: { groups: ClozeGroup[]; ans: Record<st
         <div className="mb-3 flex gap-1.5"><b className="stem flex-none leading-[2.6] text-slate-500">{g.no}.</b><p className="stem min-w-0 flex-1 leading-[2.6]">
           {g.parts.map((p, i) => {
             if ('t' in p) return <span key={i}>{p.t}</span>;
+            if ('fig' in p) return <ClozeFig key={i} spec={p.fig} />;
             if ('a' in p) return <span key={i} className="mx-0.5 text-slate-500 underline decoration-slate-300 underline-offset-4">{p.a}</span>;
             no++;
             const v = String(ans[p.qid] ?? '');

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { call } from '../api.ts';
 import type { ReciteData } from '../types.ts';
 import { Btn, Card, ErrorBox, Loading, Muted, cx, useLoad } from '../ui.tsx';
+import { ClozeFig } from './MoonFigs.tsx';
 
 export function Recite({ unit, onBack, onExam }: { unit: string; onBack: () => void; onExam: () => void }) {
   const r = useLoad(() => call<ReciteData>('recite', { unit }), [unit]);
@@ -28,6 +29,7 @@ export function Recite({ unit, onBack, onExam }: { unit: string; onBack: () => v
               <div className="mb-3 flex gap-1.5"><b className="stem flex-none leading-[2.4] text-brand">{g.no}.</b><p className="stem min-w-0 flex-1 leading-[2.4]">
                 {g.parts.map((p, i) => {
                   if ('t' in p) return <span key={i}>{p.t}</span>;
+                  if ('fig' in p) return <ClozeFig key={i} spec={p.fig} />;
                   const k = gi + '-' + i, shown = !hide || open[k];
                   return (
                     <button key={i} type="button" onClick={() => hide && setOpen(o => ({ ...o, [k]: !o[k] }))}

@@ -51,4 +51,14 @@ describe('L0 背誦', () => {
     expect(nextStatus({ kind: 'personal', passed: false, mode: 'solo', priorFails: 3, eighth: false, stage: 'L0' })).toBe(ST.RETRY);
     expect(nextStatus({ kind: 'personal', passed: false, mode: 'solo', priorFails: 3, eighth: false, stage: 'L1' })).toBe(ST.COOP);
   });
+  it('月相圖排序題：圖不算格子、代號可加箭頭逗號、小寫', () => {
+    const st = '[[月相:滿月,眉月,下弦月,新月,殘月,上弦月]]上圖從月初到月底的順序是{{DBFACE}}（只寫代號）。';
+    const q = mk('0703-B110-1', st, 'DBFACE', '0703-B110');
+    expect(clozeParts(st)[0]).toEqual({ fig: '月相:滿月,眉月,下弦月,新月,殘月,上弦月' });
+    expect(clozeParts(st).filter(p => 'k' in p).length).toBe(1);
+    expect(clozeStem(q)).toBe('（看圖）上圖從月初到月底的順序是（　　）（只寫代號）。');
+    for (const g of ['DBFACE', 'd b f a c e', 'D→B→F→A→C→E', 'D,B,F,A,C,E', 'ＤＢＦＡＣＥ']) expect(clozeCorrect(q, g)).toBe(true);
+    for (const g of ['DBFACF', 'DBFAC', 'BDFACE']) expect(clozeCorrect(q, g)).toBe(false);
+    expect(clozeGroups(['0703-B110-1'], { '0703-B110-1': q }, [q])[0].parts[0]).toEqual({ fig: '月相:滿月,眉月,下弦月,新月,殘月,上弦月' });
+  });
 });
