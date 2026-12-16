@@ -44,8 +44,8 @@ export function Recite({ unit, onBack, onExam }: { unit: string; onBack: () => v
       </Card>
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 pt-3 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-2">
-          <Btn kind="plain" small onClick={onBack}>回地圖</Btn>
           <div className="flex-1" />
+          <Btn kind="ghost" onClick={onBack}>← 回地圖</Btn>
           <Btn kind="ghost" small onClick={() => { setHide(h => !h); setOpen({}); }}>{hide ? '顯示答案' : '遮住答案'}</Btn>
           <Btn onClick={onExam}>開始背誦考試</Btn>
         </div>
