@@ -2,7 +2,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { call } from '../api.ts';
 import type { ViewOpt } from '../types.ts';
-import { Btn, ErrorBox, Loading, Modal, Select, Tab, useLoad } from '../ui.tsx';
+import { Btn, ErrorBox, Loading, Modal, Select, Tab, UnitPicker, useLoad } from '../ui.tsx';
 import { RecordsBody } from '../student/Records.tsx';
 import { Progress } from './Progress.tsx';
 import { Analysis } from './Analysis.tsx';
@@ -52,14 +52,13 @@ export function Teacher({ shell, onImpersonate }: { shell: (tabs: ReactNode, bod
 
 /** 檢視範圍（班級／場合）與單元選單；views、units 來自各 API 回傳 */
 export function ViewBar({ views, view, units, unit, allUnits, right }: {
-  views?: ViewOpt[]; view?: string; units?: { unit: string; name: string }[]; unit?: string; allUnits?: string; right?: ReactNode;
+  views?: ViewOpt[]; view?: string; units?: { unit: string; name: string; term?: string }[]; unit?: string; allUnits?: string; right?: ReactNode;
 }) {
   const t = useT();
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       {views && <Select value={view || ''} onChange={t.setView} options={views.map(v => ({ value: v.key, label: v.label }))} />}
-      {units && <Select className="min-w-0 max-w-full" value={unit || ''} onChange={t.setUnit}
-        options={[...(allUnits ? [{ value: '', label: allUnits }] : []), ...units.map(u => ({ value: u.unit, label: u.name }))]} />}
+      {units && <UnitPicker className="min-w-0 max-w-full" units={units} value={unit || ''} onChange={t.setUnit} allUnits={allUnits} />}
       {right && <div className="ml-auto flex flex-wrap gap-2">{right}</div>}
     </div>
   );

@@ -81,6 +81,31 @@ export function Select({ value, onChange, options, className, label }: {
     </label>
   );
 }
+/** 單元選單：先選冊別（二上、二下、三上、三下、總複習），再選單元（2026-12-17 老師要求，單元多時好選）。
+ *  只有一個冊別或沒有 term 時就是一般的單一選單；allUnits 有給時冊別選單第一項＝全部單元（value ''） */
+const TERM_ORDER = ['一上', '一下', '二上', '二下', '三上', '三下', '總複習'];
+export function UnitPicker({ units, value, onChange, allUnits, className, label }: {
+  units: { unit: string; name: string; term?: string; kind?: string }[]; value: string; onChange: (v: string) => void;
+  allUnits?: string; className?: string; label?: (u: { unit: string; name: string; kind?: string }) => string;
+}) {
+  const lab = label || (u => u.name);
+  const terms = TERM_ORDER.filter(t => units.some(u => u.term === t)).concat([...new Set(units.map(u => u.term || ''))].filter(t => t && !TERM_ORDER.includes(t)));
+  const cur = units.find(u => u.unit === value)?.term || '';
+  const [term, setTerm] = useState(cur);
+  useEffect(() => { if (cur) setTerm(cur); else if (!value) setTerm(''); }, [cur, value]);
+  if (terms.length < 2 || units.some(u => !u.term))
+    return <Select className={className} value={value} onChange={onChange}
+      options={[...(allUnits ? [{ value: '', label: allUnits }] : []), ...units.map(u => ({ value: u.unit, label: lab(u) }))]} />;
+  const t = term || (allUnits ? '' : terms[0]);
+  const pickTerm = (v: string) => { setTerm(v); onChange(v ? units.find(u => u.term === v)!.unit : ''); };
+  return (
+    <span className={cx('inline-flex min-w-0 max-w-full flex-wrap items-center gap-2', className)}>
+      <Select value={t} onChange={pickTerm} options={[...(allUnits ? [{ value: '', label: allUnits }] : []), ...terms.map(x => ({ value: x, label: x }))]} />
+      {t && <Select className="min-w-0 max-w-full" value={value} onChange={onChange}
+        options={units.filter(u => u.term === t).map(u => ({ value: u.unit, label: lab(u) }))} />}
+    </span>
+  );
+}
 export function Input(p: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...p} className={cx('min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2', p.className)} />;
 }

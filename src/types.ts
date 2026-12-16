@@ -8,7 +8,7 @@ export interface StageInfo {
   activeKind: string; inProgress: boolean; best: number | null; avg: number | null; counted: { score: number; passed: boolean; rule?: string } | null;
   coopBy: string[]; homeBlocked: boolean; prep: boolean;
 }
-export interface UnitInfo { unit: string; name: string; done: boolean | null; stages: StageInfo[]; kind?: string; members?: string[] }
+export interface UnitInfo { unit: string; name: string; term?: string; done: boolean | null; stages: StageInfo[]; kind?: string; members?: string[] }
 export interface InitData {
   me: { email: string; isTeacher: boolean; impersonating: boolean; teacherName: string; student: Student | null; guest?: boolean };
   /** 校外測試帳號還沒同意測試須知 */

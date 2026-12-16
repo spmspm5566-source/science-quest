@@ -225,6 +225,15 @@ export class Req {
     const u = this.bank.units.find(x => x.code === unit);
     return u ? u.display_name || u.name.replace(/^[一二三][上下]/, '').replace(/^(\d+-\d+)/, '$1 ') : unit;
   }
+  /** 單元屬於哪一冊（選單分組用）：大單元＝「總複習」；初學單元看名稱開頭（二上…），沒寫的照年級算上學期 */
+  unitTerm(unit: string): string {
+    const u = this.bank.units.find(x => x.code === unit);
+    if (!u) return '';
+    if (u.kind && u.kind !== 'lesson') return '總複習';
+    const m = u.name.match(/^([一二三][上下])/);
+    return m ? m[1] : (['', '一', '二', '三'][u.grade] || '') + '上';
+  }
+  unitOpt(unit: string) { return { unit, name: this.unitName(unit), term: this.unitTerm(unit) }; }
   /** 學生看得到的單元：自己年級以下，本年級在前（老師看全部） */
   unitsFor(grade: number): string[] {
     const us = this.bank.units.filter(u => this.stagesOf(u.code).length && (!grade || u.grade <= grade));

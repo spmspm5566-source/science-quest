@@ -190,7 +190,7 @@ export async function init(req: Req, me: Me, real: string) {
   out.units = units.map(u => {
     const sm = req.statusMap(s.key, u);
     return {
-      unit: u, name: req.unitName(u), done: req.atHome(s) ? req.homeDone(s, u) : null,
+      unit: u, name: req.unitName(u), term: req.unitTerm(u), done: req.atHome(s) ? req.homeDone(s, u) : null,
       kind: req.unitKind(u), members: req.reviewScope(u),
       stages: req.stagesOf(u).map(st => {
         const mine = h.of(u, st), act = active.find(a => a.unit === u && a.stage === st);

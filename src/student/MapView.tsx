@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { LESSON_STAGES, REVIEW_STAGES, STAGES } from '../../supabase/functions/_shared/core/types.ts';
 import type { InitData, StageInfo, UnitInfo } from '../types.ts';
-import { Btn, Card, Chip, Muted, Select, cx, stBg, stageName } from '../ui.tsx';
+import { Btn, Card, Chip, Muted, Select, UnitPicker, cx, stBg, stageName } from '../ui.tsx';
 
 const UNIT_KEY = 'map-unit';
 
@@ -33,7 +33,7 @@ export function MapView({ init, onStart, onReview, onCoop, onRecite }: {
 
     <Card>
       <div className="flex flex-wrap items-center gap-2">
-        <Select className="min-w-0 flex-1" value={unit} onChange={setUnit} options={units.map(x => ({ value: x.unit, label: (x.kind === 'review' ? '📘 ' : '') + x.name }))} />
+        <UnitPicker className="min-w-0 flex-1" units={units} value={unit} onChange={setUnit} label={x => (x.kind === 'review' ? '📘 ' : '') + x.name} />
         <Btn small kind="plain" onClick={() => setShowAll(v => !v)}>{showAll ? '收起總覽' : '全部單元總覽'}</Btn>
       </div>
       {showAll && <Overview units={units} current={unit} pick={x => { setUnit(x); setShowAll(false); }} />}

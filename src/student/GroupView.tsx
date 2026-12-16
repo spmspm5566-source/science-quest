@@ -1,7 +1,7 @@
 // 本組：組員各關狀態；組長、準組長（今天都缺席時由助教）按「本組共學完成」解鎖待共學的組員
 import { useState } from 'react';
 import { call } from '../api.ts';
-import { Btn, Card, Chip, ErrorBox, Loading, Muted, Select, errMsg, stageName, useLoad, useUi } from '../ui.tsx';
+import { Btn, Card, Chip, ErrorBox, Loading, Muted, UnitPicker, errMsg, stageName, useLoad, useUi } from '../ui.tsx';
 
 export function GroupView({ onChanged }: { onChanged: () => void }) {
   const { ask, toast } = useUi();
@@ -24,7 +24,7 @@ export function GroupView({ onChanged }: { onChanged: () => void }) {
 
   return (
     <Card title={`${d.groupLabel || '第 ' + d.group + ' 組'}`}>
-      <Select className="mb-3 w-full" value={cur.unit} onChange={setUnit} options={units.map(u => ({ value: u.unit, label: u.name }))} />
+      <UnitPicker className="mb-3" units={units} value={cur.unit} onChange={setUnit} />
       <div className="overflow-x-auto">
         <table className="tbl">
           <thead><tr><th className="sticky-col">組員</th>{cur.stages.map(st => <th key={st}>{stageName(st)}</th>)}</tr></thead>

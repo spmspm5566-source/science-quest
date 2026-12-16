@@ -195,7 +195,7 @@ export async function dashboard(req: Req, me: Me, a: Row) {
   const prepCls = v ? v.cls : '全部';
   return {
     reviewUnits,
-    units: units.map(u => ({ unit: u, name: req.unitName(u) })), unit, unitName: req.unitName(unit), stages, views: pv.views, view: pv.view,
+    units: units.map(u => req.unitOpt(u)), unit, unitName: req.unitName(unit), stages, views: pv.views, view: pv.view,
     viewLabel: pv.label, grouped: grouped(v), scene: v ? v.scene : '全部', progress, inactive, unbound, pendingBind: pendingList(req).length,
     stageSummary: stages.map(st => {
       const xs = atts.filter(x => x.stage === st);
@@ -470,7 +470,7 @@ function unitDoneGroups(req: Req) {
   cls.forEach(c => { (by[gradeOfCls(c)] ||= []).push(c); });
   return Object.keys(by).map(Number).sort((x, y) => (x || 9) - (y || 9)).map(g => {
     const units = req.bank.units.filter(u => u.grade === g && req.stagesOf(u.code).length).map(u => u.code);
-    return { grade: g, classes: by[g], units: units.map(u => ({ unit: u, name: req.unitName(u) })),
+    return { grade: g, classes: by[g], units: units.map(u => req.unitOpt(u)),
       done: Object.fromEntries(by[g].map(c => [c, Object.fromEntries(units.map(u => [u, req.unitDone(c, u)]))])) };
   }).filter(x => x.units.length);
 }
@@ -696,7 +696,7 @@ export async function grades(req: Req, me: Me, a: Row) {
     return { cls: clsKey(r.cls), seat: seatKey(r.seat), name: r.name, note: r.note || '', scores, detail, rscores, rdetail, cscores, cdetail };
   });
   return {
-    views: pv.views, view: pv.view, exams, exam: examNo, bases, spans, perf, stages: STAGES, units: units.map(u => ({ unit: u, name: req.unitName(u) })), rows,
+    views: pv.views, view: pv.view, exams, exam: examNo, bases, spans, perf, stages: STAGES, units: units.map(u => req.unitOpt(u)), rows,
     recites: units.filter(u => req.stagesOf(u).includes(RECITE) && atts.some(x => x.unit === u && x.stage === RECITE)).map(u => ({ unit: u, name: req.unitName(u), pass: req.passScore(u, RECITE) })),
     reviews: reviews.map(u => ({ unit: u, name: req.unitName(u) })), reviewRule: { bases: rb, spans: rs, perf: rw, names: REVIEW_STAGES.map(s => STAGE_NAMES[s]) },
     dates, terms, term, termRange: range, allDates: parseDates(req.cfg['段考日期']),
@@ -740,7 +740,7 @@ export async function spectrum(req: Req, me: Me, a: Row) {
   const overall = spectrumOf(Object.values(by).flat(), { ...cfg, min: 1 }, req.bank.byId, split);
   const count: Record<string, number> = {};
   rows.forEach(x => { const kk = x.focus.st === 'top' ? '穩健' : x.focus.label; count[kk] = (count[kk] || 0) + 1; });
-  return { views: pv.views, view: pv.view, units: units.map(u => ({ unit: u, name: req.unitName(u) })), unit, cfg, levels: SPEC_LEVELS, rows, overall: overall.cells, count,
+  return { views: pv.views, view: pv.view, units: units.map(u => req.unitOpt(u)), unit, cfg, levels: SPEC_LEVELS, rows, overall: overall.cells, count,
     multiCls: !v || special(v), special: special(v), scene: v ? v.scene : '全部' };
 }
 
@@ -843,7 +843,7 @@ export async function history(req: Req, me: Me, a: Row) {
       n: x.n, wrong: x.wrong, rev: x.rev, rate: x.n ? Math.round(x.wrong / x.n * 100) : 0, options, unanswered: x.opt['（未作答）'] || 0 };
   }).sort((p, q) => q.rate - p.rate || q.n - p.n);
   return {
-    units: units.map(u => ({ unit: u, name: req.unitName(u) })), unit, cohorts, cohort, items,
+    units: units.map(u => req.unitOpt(u)), unit, cohorts, cohort, items,
     misconceptions: Object.entries(misAll).map(([code, count]) => ({ ...misOf(req, code)!, count })).sort((p, q) => q.count - p.count),
     archived: unique(hist.map(h => h.year)).sort(),
   };
