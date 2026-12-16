@@ -93,7 +93,12 @@ async function hintInfo(req: Req, q: Question) {
   return { hint: true, concept: req.conceptName(q.concept), figs: await conceptFigs(req, q.concept), from: fromOf(req, q) };
 }
 /** 大單元複習的題目出自哪一節（答錯時提示「回 7-2 看觀念」） */
-const fromOf = (req: Req, q: Question) => (q.origUnit ? req.unitName(q.origUnit) : '');
+const fromOf = (req: Req, q: Question) => {
+  if (!req.isReview(q.unit)) return '';
+  const pt = req.pointOf(q.unit, [q.concept, ...(q.concepts || [])].filter(Boolean), q.origUnit);
+  const sec = q.origUnit ? req.unitName(q.origUnit) : '';
+  return pt && sec ? `${pt}（${sec}）` : pt || sec;
+};
 /** 第 1 次與練習可以看答案；重新作答只能看提示 */
 const canSeeAnswer = (act: Active) => act.stage !== RECITE && (act.attempt_no === 1 || isPractice(act.kind));
 /** 背誦考試不能看答案，也沒有提示 */
@@ -186,7 +191,7 @@ export async function init(req: Req, me: Me, real: string) {
     const sm = req.statusMap(s.key, u);
     return {
       unit: u, name: req.unitName(u), done: req.atHome(s) ? req.homeDone(s, u) : null,
-      kind: req.unitKind(u), members: req.reviewMembers(u).map(m => req.unitName(m)),
+      kind: req.unitKind(u), members: req.reviewScope(u),
       stages: req.stagesOf(u).map(st => {
         const mine = h.of(u, st), act = active.find(a => a.unit === u && a.stage === st);
         const wi = sm[st] === ST.PASS && st !== RECITE ? wrongOf(req, h, u, st) : [];

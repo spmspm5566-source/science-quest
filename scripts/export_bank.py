@@ -41,12 +41,17 @@ def lst(v):
 
 # 大單元複習（2026-12-13 老師決定，照 735 輕鬆讀理化、康軒麻辣地科的大單元切法）
 # 名稱編號（2026-12-17 老師定）：理化照 735 單元號（第三冊起累加：熱5、物質構造6、電15）；地科照麻辣地科單元號並加「地科」（1 水與陸地、2 板塊運動與地球歷史、3 運動中的天體、4 千變萬化的天氣，三上→三下）
+# points＝子單元（書上的「重點」，名稱照書）：(名稱, 成員節[, 只算這些觀念])；同一節分到多個重點時，有列觀念的優先。
 # R1、R2 由系統執行時引用成員單元的題目；預設不開放，老師在複習期從後台開放。
 REVIEW_UNITS = [
-    {"code": "R8-HEAT", "name": "單元五總複習：溫度與熱量", "subject": "理化", "members": ["8-0501", "8-0502", "8-0503", "8-0504", "8-0505"]},
-    {"code": "R8-MATTER", "name": "單元六總複習：物質的構造", "subject": "理化", "members": ["8-0601", "8-0602", "8-0603", "8-0604", "8-0605"]},
-    {"code": "R9-ELEC", "name": "單元十五總複習：電", "subject": "理化", "members": ["0401", "0402", "0403", "0404"]},
-    {"code": "R9-SKY", "name": "地科單元三總複習：運動中的天體", "subject": "地科", "members": ["0701", "0702", "0703"]},
+    {"code": "R8-HEAT", "name": "單元五總複習：溫度與熱量", "subject": "理化", "members": ["8-0501", "8-0502", "8-0503", "8-0504", "8-0505"],
+     "points": [("溫度、溫度計與溫標", ["8-0501"]), ("熱量與比熱", ["8-0502", "8-0503"]), ("熱對物質的影響與熱傳播", ["8-0504", "8-0505"])]},
+    {"code": "R8-MATTER", "name": "單元六總複習：物質的構造", "subject": "理化", "members": ["8-0601", "8-0602", "8-0603", "8-0604", "8-0605"],
+     "points": [("元素", ["8-0601", "8-0602", "8-0604"]), ("原子、分子與化學式", ["8-0603", "8-0605"])]},
+    {"code": "R9-ELEC", "name": "單元十五總複習：電", "subject": "理化", "members": ["0401", "0402", "0403", "0404"],
+     "points": [("靜電與靜電感應", ["0401"]), ("電路、電流與電壓", ["0402", "0403"]), ("電阻", ["0404"])]},
+    {"code": "R9-SKY", "name": "地科單元三總複習：運動中的天體", "subject": "地科", "members": ["0701", "0702", "0703"],
+     "points": [("宇宙的結構", ["0701"]), ("地球的自轉與公轉", ["0702"]), ("日地月相對運動", ["0703"]), ("潮汐", ["0703"], ["0703-C05"])]},
 ]
 REVIEW_STAGES_FROM = {"R1": ("L1", "L2"), "R2": ("L3", "L4")}
 
@@ -279,7 +284,7 @@ def main():
         qid = s(d["題目ID"])
         name = s(d["單元"])
         code = code_of[name]
-        units.setdefault(code, {"code": code, "name": name, "display_name": "", "grade": grade_of(name), "ord": len(units)})
+        units.setdefault(code, {"code": code, "name": name, "display_name": "", "grade": grade_of(name), "ord": len(units), "points": []})
         opts = []
         for L in "ABCD":
             t, img, mis = s(d["選項" + L]), lst(d["選項" + L + "圖"]), s(d["迷思" + L])
@@ -329,7 +334,11 @@ def main():
         miss = [m for m in r["members"] if m not in units]
         if miss:
             raise ValueError(r["name"] + " 的成員單元不在題庫：" + str(miss))
-        units[r["code"]] = {"code": r["code"], "name": r["name"], "display_name": r["name"], "kind": "review",
+        pts = [{"name": p[0], "members": p[1], "concepts": p[2] if len(p) > 2 else []} for p in r["points"]]
+        bad = [m for p in pts for m in p["members"] if m not in r["members"]] + [m for m in r["members"] if not any(m in p["members"] for p in pts)]
+        if bad:
+            raise ValueError(r["name"] + " 的重點和成員對不上：" + str(bad))
+        units[r["code"]] = {"code": r["code"], "name": r["name"], "display_name": r["name"], "kind": "review", "points": pts,
                             "subject": r["subject"], "grade": max(units[m]["grade"] for m in r["members"]), "ord": 0}
         order.insert(max(order.index(m) for m in r["members"]) + 1, r["code"])
         review_members += [{"review": r["code"], "member": m, "ord": i} for i, m in enumerate(r["members"])]

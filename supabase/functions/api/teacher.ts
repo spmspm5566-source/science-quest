@@ -143,7 +143,7 @@ export async function dashboard(req: Req, me: Me, a: Row) {
   const stages = req.stagesOf(unit);
   const g = v ? gradeOfCls(v.cls) : 0;
   const reviewUnits = req.bank.units.filter(u => u.kind === 'review' && (!g || u.grade <= g) && req.allStagesOf(u.code).length).map(u => ({
-    unit: u.code, name: req.unitName(u.code), members: req.reviewMembers(u.code).map(m => req.unitName(m)),
+    unit: u.code, name: req.unitName(u.code), members: req.reviewScope(u.code),
     stages: req.allStagesOf(u.code).map(st => ({ stage: st, open: req.stagesOf(u.code).includes(st) })),
   }));
   const all = await viewStudents(req, v);

@@ -25,7 +25,7 @@ function ReviewOpenCard({ list, reload }: { list: any[]; reload: () => void }) {
         return (
           <div key={u.unit} className="my-2 flex flex-wrap items-center gap-2 rounded-xl border border-line p-3">
             <span className="min-w-0 flex-1"><b>{u.name}</b>{open && <span className="ml-2 text-sm text-st-pass">開放中</span>}
-              <span className="block text-sm text-muted">{u.members.join('、')}｜{u.stages.map((s: any) => stageName(s.stage)).join(' → ')}</span></span>
+              <span className="block text-sm text-muted">{u.members.join('；')}｜{u.stages.map((s: any) => stageName(s.stage)).join(' → ')}</span></span>
             <Btn small kind={open ? 'plain' : 'primary'} onClick={() => set(u.unit, !open)}>{open ? '關閉' : '開放'}</Btn>
           </div>
         );

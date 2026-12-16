@@ -64,7 +64,7 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
 function UnitCard({ u, init, onStart, onRecite }: { u: UnitInfo; init: InitData; onStart: (unit: string, stage: string, kind?: string) => void; onRecite: (unit: string) => void }) {
   if (u.kind === 'review') return (
     <Card title={<>📘 {u.name}</>}>
-      <Muted className="mb-3">範圍：{u.members?.join('、')}。闖關順序：觀念總整理（各節的基礎、理解題）→ 跨節混合（各節的應用、實驗題混在一起）{u.stages.some(s => s.stage === 'R3') ? ' → 整合題組（跨節整合題）' : ''}。答錯的題目會告訴你出自哪一節，可以回那一節看觀念。成績另外記成「複習成績」。</Muted>
+      <Muted className="mb-3">範圍：{u.members?.join('；')}。闖關順序：觀念總整理（各節的基礎、理解題）→ 跨節混合（各節的應用、實驗題混在一起）{u.stages.some(s => s.stage === 'R3') ? ' → 整合題組（跨節整合題）' : ''}。答錯的題目會告訴你出自哪個重點、哪一節，可以回那一節看觀念。成績另外記成「複習成績」。</Muted>
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
         {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} />)}
       </div>

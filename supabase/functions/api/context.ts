@@ -30,7 +30,9 @@ export const keyWindows = (cfg: Cfg) => ({
 });
 
 // ---------- 題庫快取（同一個 Edge Function 執行個體重複使用，5 分鐘重讀一次） ----------
-export interface UnitRow { code: string; name: string; display_name: string; grade: number; ord: number; kind?: UnitKind; subject?: string }
+/** 大單元的重點（子單元，名稱照 735 輕鬆讀、麻辣地科）：concepts 有填時只算這些觀念 */
+export interface ReviewPoint { name: string; members: string[]; concepts?: string[] }
+export interface UnitRow { code: string; name: string; display_name: string; grade: number; ord: number; kind?: UnitKind; subject?: string; points?: ReviewPoint[] }
 export interface StageRow { org_id: string | null; unit: string; stage: Stage; ord: number; pass_score: number | null; per_paper: number | null; open: boolean }
 export interface BankData {
   raw: Question[]; units: UnitRow[]; stageRows: StageRow[]; templates: Template[]; reviews: ReviewUnit[];
@@ -203,6 +205,19 @@ export class Req {
   unitKind(unit: string): UnitKind { return this.bank.units.find(u => u.code === unit)?.kind || 'lesson'; }
   isReview(unit: string) { return this.unitKind(unit) === 'review'; }
   reviewMembers(unit: string) { return this.bank.reviews.find(r => r.code === unit)?.members || []; }
+  reviewPoints(unit: string): ReviewPoint[] { return this.bank.units.find(u => u.code === unit)?.points || []; }
+  /** 大單元的範圍：有重點就列「重點1 名稱」，沒有就列成員節 */
+  reviewScope(unit: string): string[] {
+    const pts = this.reviewPoints(unit);
+    return pts.length ? pts.map((p, i) => `重點${i + 1} ${p.name}`) : this.reviewMembers(unit).map(m => this.unitName(m));
+  }
+  /** 大單元題目屬於哪個重點：先看觀念，再看原本的節 */
+  pointOf(unit: string, concepts: string[], origUnit?: string): string {
+    const pts = this.reviewPoints(unit);
+    const i = pts.findIndex(p => p.concepts?.some(c => concepts.includes(c)));
+    const j = i >= 0 ? i : pts.findIndex(p => !p.concepts?.length && (origUnit ? p.members.includes(origUnit) : concepts.some(c => p.members.some(m => c.startsWith(m + '-')))));
+    return j >= 0 ? `重點${j + 1} ${pts[j].name}` : '';
+  }
   passScore(unit: string, stage: string) { return this.stageRow(unit, stage as Stage)?.pass_score || num(this.cfg, '預設及格分數'); }
   perPaper(unit: string, stage: Stage) { return this.stageRow(unit, stage)?.per_paper || num(this.cfg, '每卷題數'); }
   unitGrade(unit: string) { return this.bank.units.find(u => u.code === unit)?.grade || 0; }

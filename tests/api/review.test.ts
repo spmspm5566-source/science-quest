@@ -18,7 +18,7 @@ describe.skipIf(!hasData)('大單元複習（真實題庫）', () => {
     expect(units).not.toContain('R9-SKY');
     const d = await t.ok(TEACHER, 'dashboard', { view: '原班|303' });
     const sky = d.reviewUnits.find((u: any) => u.unit === 'R9-SKY');
-    expect(sky.members).toEqual(['7-1 我們的宇宙', '7-2 轉動的地球', '7-3 日地月相對運動']);
+    expect(sky.members).toEqual(['重點1 宇宙的結構', '重點2 地球的自轉與公轉', '重點3 日地月相對運動', '重點4 潮汐']);
     expect(sky.stages.map((s: any) => [s.stage, s.open])).toEqual([['R1', false], ['R2', false], ['R3', false]]);
     expect(d.reviewUnits.map((u: any) => u.unit)).toEqual(expect.arrayContaining(['R8-HEAT', 'R8-MATTER', 'R9-ELEC', 'R9-SKY']));
   });
@@ -37,7 +37,7 @@ describe.skipIf(!hasData)('大單元複習（真實題庫）', () => {
     expect(Object.keys(per).sort()).toEqual(['0701', '0702', '0703']);
     expect(Math.max(...Object.values(per)) - Math.min(...Object.values(per))).toBeLessThanOrEqual(1);
     const rv = await t.ok(S(1), 'reveal', { attemptId: p.attemptId, qid: ids[0] });
-    expect(rv.from).toMatch(/^7-[123] /);
+    expect(rv.from).toMatch(/^重點[1-4] .+（7-[123] .+）$/);
   });
 
   it('過 R1 解鎖 R2；成績另成一筆複習成績，不進平時成績', async () => {
