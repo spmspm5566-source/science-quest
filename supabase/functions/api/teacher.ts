@@ -469,10 +469,17 @@ function unitDoneGroups(req: Req) {
   const by: Record<number, string[]> = {};
   cls.forEach(c => { (by[gradeOfCls(c)] ||= []).push(c); });
   return Object.keys(by).map(Number).sort((x, y) => (x || 9) - (y || 9)).map(g => {
-    const units = req.bank.units.filter(u => u.grade === g && req.stagesOf(u.code).length).map(u => u.code);
+    const units = req.bank.units.filter(u => u.grade === g && !req.isReview(u.code) && req.stagesOf(u.code).length).map(u => u.code);
     return { grade: g, classes: by[g], units: units.map(u => req.unitOpt(u)),
       done: Object.fromEntries(by[g].map(c => [c, Object.fromEntries(units.map(u => [u, req.unitDone(c, u)]))])) };
   }).filter(x => x.units.length);
+}
+/** 總複習在家不受單元進度限制（2026-12-17 老師決定：開放就能做）：列出已開放的大單元與看得到的班級（年級≥大單元年級） */
+function reviewHomeList(req: Req) {
+  const cls = [...taughtClasses(req), ...eliteClasses(req)];
+  return req.bank.units.filter(u => req.isReview(u.code) && req.stagesOf(u.code).length).map(u => ({
+    ...req.unitOpt(u.code), classes: cls.filter(c => gradeOfCls(c) >= u.grade),
+  })).filter(x => x.classes.length);
 }
 export function termRange(label: string): [string, string] {
   const p = label.split('-').map(Number), Y = p[0] + 1911;
@@ -512,7 +519,7 @@ export async function teacherRoster(req: Req, me: Me, a: Row) {
   return {
     views: pv.views, view: pv.view, pending: pendingList(req), period: req.period, term: termNow(req.now),
     gradCount: grads.length, gradToArchive: grads.filter(r => r.email && !r.summarized).length,
-    unitDone: unitDoneGroups(req), hours: num(req.cfg, '本節課有效時數'), roles: ROLES, groupMax: num(req.cfg, '組別上限'),
+    unitDone: unitDoneGroups(req), reviewHome: reviewHomeList(req), hours: num(req.cfg, '本節課有效時數'), roles: ROLES, groupMax: num(req.cfg, '組別上限'),
     classes: taughtClasses(req).map(slotInfo), elites: eliteClasses(req).map(slotInfo),
     students: list.map(r => {
       const g = viewGroup(req, r, v);

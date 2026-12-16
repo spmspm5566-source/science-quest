@@ -11,15 +11,25 @@ function useRoster() {
 
 /** 單元進度：最上面一排冊別按鈕（二上、二下、三上、三下、理化總複習、地科總複習；2026-12-17 老師要求），
  *  按哪一冊就只列那一冊的單元（各年級班級各一張表，沒有該冊單元的年級不顯示） */
-function UnitDone({ groups, onToggle }: { groups: any[]; onToggle: (cls: string, unit: string, done: boolean) => void }) {
-  const terms = termsOf(groups.flatMap(g => g.units));
+function UnitDone({ groups, reviews, onToggle }: { groups: any[]; reviews: any[]; onToggle: (cls: string, unit: string, done: boolean) => void }) {
+  const terms = termsOf([...groups.flatMap(g => g.units), ...reviews]);
   const [pick, setPick] = useState('');
   const term = terms.includes(pick) ? pick : terms[0] || '';
   return <>
     {terms.length > 1 && <div className="mb-3 flex flex-wrap gap-2">
       {terms.map(t => <Btn key={t} small kind={t === term ? undefined : 'plain'} onClick={() => setPick(t)}>{t}</Btn>)}
     </div>}
-    {groups.map(g => {
+    {reviews.some(r => r.term === term) ? <>
+      <Muted className="mb-2">總複習在家不受單元進度限制：在「闖關進度」開放後，下面的班級在家就能做全部關卡（三年級也可以做二年級的總複習）。</Muted>
+      <div className="overflow-x-auto">
+        <table className="tbl">
+          <thead><tr><th className="sticky-col">大單元（已開放）</th><th>在家可以做的班級</th></tr></thead>
+          <tbody>{reviews.filter(r => r.term === term).map(r => (
+            <tr key={r.unit}><td className="sticky-col min-w-40">{r.name}</td><td>{r.classes.join('、')}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </> : groups.map(g => {
       const units = terms.length > 1 ? g.units.filter((u: any) => u.term === term) : g.units;
       if (!units.length) return null;
       return (
@@ -77,10 +87,10 @@ export function Period() {
       </div>
     </Card>
 
-    {d.unitDone.length > 0 && (
+    {(d.unitDone.length > 0 || d.reviewHome?.length > 0) && (
       <Card title="單元進度（在家自學）">
         <Muted className="mb-2">打勾＝老師已經上完這個單元：學生在家可以做全部關卡；還沒上完只能做前兩關（課前自學）。</Muted>
-        <UnitDone groups={d.unitDone} onToggle={(c, u, done) => run(() => call('setUnitDone', { cls: c, unit: u, done }))} />
+        <UnitDone groups={d.unitDone} reviews={d.reviewHome || []} onToggle={(c, u, done) => run(() => call('setUnitDone', { cls: c, unit: u, done }))} />
       </Card>
     )}
 
