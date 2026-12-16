@@ -2,7 +2,7 @@
 import { DuplicateError, type Row } from '../_shared/db.ts';
 import {
   type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
-  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeGroups, clozePaper, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
+  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
   optionPerm, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, shuffle, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
 } from '../_shared/core/index.ts';
 import {
@@ -84,7 +84,7 @@ function answerText(q: Question, perm: number[]) {
   if (q.form === 'numeric') return q.answer;
   if (q.form === 'word_bank') return (q.wordAnswers || []).join('；');
   if (q.form === 'short') return q.answer;
-  if (q.form === 'cloze') return q.answer.split('|')[0];
+  if (q.form === 'cloze') return clozeAnswers(q, perm)[0] || '';
   return LETTERS[perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer.trim()))] || q.answer;
 }
 async function revealInfo(req: Req, q: Question, perm: number[]) {
@@ -118,7 +118,7 @@ async function paperView(req: Req, act: Active, stu: Stu | null, h?: History) {
   const revealed: Record<string, unknown> = {};
   for (const id of act.revealed as string[]) revealed[id] = show ? await revealInfo(req, bank[id], perms[id] || []) : await hintInfo(req, bank[id]);
   const practice = isPractice(act.kind);
-  const cloze = act.stage === RECITE ? clozeGroups(act.question_ids, bank, pool(req.bank.bank, act.unit, RECITE)) : undefined;
+  const cloze = act.stage === RECITE ? clozeGroups(act.question_ids, bank, pool(req.bank.bank, act.unit, RECITE), perms) : undefined;
   return {
     attemptId: act.id, unit: act.unit, unitName: act.unit === REVIEW_UNIT ? REVIEW_UNIT : req.unitName(act.unit), stage: act.stage,
     attemptNo: act.attempt_no, kind: act.kind as Kind, practice, canReveal: show, canHint: canHintOf(act), revealed, cloze,
@@ -135,6 +135,7 @@ function newActive(req: Req, key: string, unit: string, stage: string, no: numbe
     const q = bank[id];
     if (q.form === 'single') perms[id] = optionPerm(q);
     else if (q.form === 'word_bank') perms[id] = wordChips(q, req.bank.bank);
+    else if (q.form === 'cloze') { const p = clozeFigPerm(q); if (p) perms[id] = p; }   // 月相排序題：代號每次打亂
   });
   return {
     id: crypto.randomUUID(), org_id: req.orgId, student_key: key, unit, stage, attempt_no: no, kind, question_ids: ids,
@@ -365,7 +366,8 @@ export async function recite(req: Req, me: Me, a: Row) {
   const unit = String(a.unit);
   const qs = pool(req.bank.bank, unit, RECITE);
   if (!qs.length || !req.stagesOf(unit).includes(RECITE)) fail('這個單元沒有背誦內容');
-  return { unit, unitName: req.unitName(unit), blanks: qs.length, perPaper: req.perPaper(unit, RECITE), pass: req.passScore(unit, RECITE), sheet: reciteSheet(qs) };
+  const sheet = reciteSheet(qs);
+  return { unit, unitName: req.unitName(unit), blanks: sheet.reduce((n, g) => n + g.parts.filter(p => 'a' in p).length, 0), perPaper: req.perPaper(unit, RECITE), pass: req.passScore(unit, RECITE), sheet };
 }
 
 /** 綜合複習：自選單元、階段（或全部）、題數 5～50，只出已過關階段 */
@@ -457,13 +459,13 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
     if (ok) correct++;
     items.push({
       attempt_id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, unit: q.unit || unit, stage: q.stage || stage, question_id: id,
-      concept: q.concept, given: g.given, correct_answer: q.form === 'word_bank' ? (q.wordAnswers || []).join('；') : q.form === 'cloze' ? q.answer.split('|')[0] : q.answer,
+      concept: q.concept, given: g.given, correct_answer: q.form === 'word_bank' ? (q.wordAnswers || []).join('；') : q.form === 'cloze' ? clozeAnswers(q, perms[id])[0] || '' : q.answer,
       is_correct: ok, peeked: isRev, misconception: g.misconception,
     });
     if (!ok) {
       const m = g.misconception ? req.bank.mis[g.misconception] : null;
       wrong.push({
-        qid: id, stem: q.form === 'cloze' ? clozeStem(q) : q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
+        qid: id, stem: q.form === 'cloze' ? clozeStem(q, perms[id]) : q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
         yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
         rightAnswer: g.rightText, concept: req.conceptName(q.concept), from: fromOf(req, q),
         misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,

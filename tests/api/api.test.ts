@@ -70,7 +70,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
   }, 120_000);
 
   it('匯入：題數、名單、重複匯入不會多出資料', async () => {
-    expect((await db.select('questions')).length).toBe(3721);   // 含 0702 L0 背誦 48 格
+    expect((await db.select('questions')).length).toBe(3750);   // 含 L0 背誦
     expect((await db.select('roster')).length).toBe(125);
     expect((await db.select('organizations')).length).toBe(1);
   });
@@ -209,7 +209,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     expect(u.stages[0].status).toBe('可作答');
     expect(u.stages[1].status).toBe('未解鎖');   // 背誦過了才開 L1
     const sheet = await ok(s8, 'recite', { unit: '0702' });
-    expect(sheet.blanks).toBe(48);
+    expect(sheet.blanks).toBe(60);
     expect(sheet.perPaper).toBe(25);   // 48 格的一半超過 20 → 25 格
     expect(sheet.pass).toBe(70);
     expect(sheet.sheet[0].head).toBe('一、晝夜交替');
@@ -234,7 +234,13 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     // 補考：上次錯的 9 格都會出（最多一半 12 格）；再沒及格也不用共學
     const p2 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
     expect(p2.items.length).toBe(25);
-    ids1.slice(16).forEach(id => expect(p2.items.map((x: any) => x.qid)).toContain(id));
+    // 有多種問法的句子換另一種問法（同一句、不同問法）
+    const ids2 = p2.items.map((x: any) => x.qid) as string[];
+    ids1.slice(16).forEach(id => {
+      const m = id.match(/^(.+-B\d+)-v(\d+)-\d+$/);
+      if (!m) expect(ids2).toContain(id);
+      else expect(ids2.some(x => x.startsWith(m[1] + '-v') && !x.startsWith(m[1] + '-v' + m[2] + '-'))).toBe(true);
+    });
     const r2 = await ok(s8, 'submit', { attemptId: p2.attemptId, answers: {}, mode: '獨立完成' });
     expect(r2.status).toBe('可再作答');
 

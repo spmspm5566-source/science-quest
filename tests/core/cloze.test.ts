@@ -1,6 +1,6 @@
 // L0 背誦（2026-12-16）：格子拆解、答案比對、抽格、採計規則
 import { describe, expect, it } from 'vitest';
-import { type Question, ST, clozeCorrect, clozeGroups, clozePaper, clozeParts, clozeStem, nextStatus, normAns, reciteGrade } from '../../supabase/functions/_shared/core/index.ts';
+import { type Question, ST, clozeAnswers, clozeCorrect, clozeFigPerm, clozeGroups, clozePaper, clozeParts, clozeStem, nextStatus, normAns, reciteGrade, reciteSheet } from '../../supabase/functions/_shared/core/index.ts';
 
 const SENT = '地球依{{逆}}時鐘方向自轉，由{{西向東|西往東}}自轉，日月星辰{{東}}升{{西}}落。';
 const mk = (id: string, stem: string, answer: string, dup: string): Question => ({
@@ -60,5 +60,52 @@ describe('L0 背誦', () => {
     for (const g of ['DBFACE', 'd b f a c e', 'D→B→F→A→C→E', 'D,B,F,A,C,E', 'ＤＢＦＡＣＥ']) expect(clozeCorrect(q, g)).toBe(true);
     for (const g of ['DBFACF', 'DBFAC', 'BDFACE']) expect(clozeCorrect(q, g)).toBe(false);
     expect(clozeGroups(['0703-B110-1'], { '0703-B110-1': q }, [q])[0].parts[0]).toEqual({ fig: '月相:滿月,眉月,下弦月,新月,殘月,上弦月' });
+  });
+  it('月相排序：代號每份考卷打亂，答案跟著當次排列；背誦頁用固定排列', () => {
+    const st = '[[月相:新月,眉月,上弦月,滿月,下弦月,殘月]]從月初到月底的順序是{{@順序}}。';
+    const q = mk('0703-B110-1', st, '@順序', '0703-B110');
+    // 圖上 A 畫第 3 個（滿月）、B 新月、C 下弦月、D 眉月、E 殘月、F 上弦月 → 正確順序 新月B 眉月D 上弦月F 滿月A 下弦月C 殘月E
+    const perm = [3, 0, 4, 1, 5, 2];
+    expect(clozeAnswers(q, perm)).toEqual(['BDFACE']);
+    expect(clozeCorrect(q, 'B→D→F→A→C→E', perm)).toBe(true);
+    expect(clozeCorrect(q, 'ABCDEF', perm)).toBe(false);
+    const g = clozeGroups([q.id], { [q.id]: q }, [q], { [q.id]: perm })[0];
+    expect(g.parts[0]).toEqual({ fig: '月相:滿月,新月,下弦月,眉月,殘月,上弦月' });
+    for (let i = 0; i < 20; i++) {
+      const p = clozeFigPerm(q)!;
+      expect([...p].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+      expect(p).not.toEqual([0, 1, 2, 3, 4, 5]);
+      expect(clozeCorrect(q, clozeAnswers(q, p)[0], p)).toBe(true);
+    }
+    const a1 = reciteSheet([q])[0].parts.find(x => 'a' in x), a2 = reciteSheet([q])[0].parts.find(x => 'a' in x);
+    expect(a1).toEqual(a2);   // 背誦頁每次一樣
+    expect((a1 as { a: string }).a).toMatch(/^[A-F]{6}$/);
+  });
+  it('多種問法：選到就整組考', () => {
+    const v1 = mk('0702-B206-v1-1', '夏至在{{B}}；晝漸長是{{DAB}}。', 'B', '0702-B206~1'), v1b = mk('0702-B206-v1-2', '夏至在{{B}}；晝漸長是{{DAB}}。', 'DAB', '0702-B206~1');
+    const v2 = mk('0702-B206-v2-1', '冬至在{{D}}；晝漸短是{{BCD}}。', 'D', '0702-B206~2'), v2b = mk('0702-B206-v2-2', '冬至在{{D}}；晝漸短是{{BCD}}。', 'BCD', '0702-B206~2');
+    for (let i = 0; i < 30; i++) {
+      const ids = clozePaper([...qs, v1, v1b, v2, v2b], 8).filter(id => id.includes('B206'));
+      expect(ids.length).toBe(2);
+      expect(ids[0].slice(0, 12)).toBe(ids[1].slice(0, 12));
+    }
+  });
+  it('多種問法的句子：每份只考一種；上次那種錯了就換另一種；背誦頁顯示完整句子', () => {
+    const full = '上弦月是{{西}}半邊亮，下弦月是{{東}}半邊亮。';
+    const v1 = mk('0703-B109-v1-1', '上弦月是{{西}}半邊亮。', '西', '0703-B109~1');
+    const v2 = mk('0703-B109-v2-1', '下弦月是{{東}}半邊亮。', '東', '0703-B109~2');
+    v1.explanation = full; v2.explanation = full;
+    const pool = [...qs, v1, v2];
+    for (let i = 0; i < 30; i++) {
+      const ids = clozePaper(pool, 7);
+      expect(ids.filter(id => id.includes('B109')).length).toBe(1);
+      const re = clozePaper(pool, 4, ['0703-B109-v1-1']);
+      expect(re).toContain('0703-B109-v2-1');
+      expect(re).not.toContain('0703-B109-v1-1');
+    }
+    const sheet = reciteSheet(pool);
+    expect(sheet.length).toBe(3);
+    expect(sheet[2].parts.filter(x => 'a' in x).length).toBe(2);
+    expect(sheet[2].no).toBe(9);
   });
 });

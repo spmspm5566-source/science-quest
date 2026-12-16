@@ -6,8 +6,20 @@ import { shuffle } from './util.ts';
 import type { StageGrade } from './grading.ts';
 
 export const CLOZE_RE = /\{\{(.+?)\}\}/g;
-/** 格子 {{答案}} 或圖 [[月相:新月,眉月,…]]（2026-12-16 月相排序題，圖由前端畫，依序標 A、B、C…） */
+/** 格子 {{答案}} 或圖 [[月相:…]]、[[軌道:…]]、[[公轉:…]]（圖由前端畫） */
 const PART_RE = /\{\{(.+?)\}\}|\[\[(.+?)\]\]/g;
+const LET = 'ABCDEFGHIJKL';
+/**
+ * 月相排序題（老師 2026-12-16）：[[月相:新月,眉月,…]] 照正確順序寫，格子寫 {{@順序}}；
+ * 每次考試圖上的代號重新打亂（排列存在考卷的 option_orders），答案依當次排列算。
+ */
+export const ORDER_KEY = '@順序';
+
+/**
+ * 同一句的不同問法（老師 2026-12-16）：相依的格子（例如上弦西亮／下弦東亮）只考一種問法，補考換另一種。
+ * 這種句子的 dupGroup 是「句子~問法」，背誦頁用 explanation 放完整句子。
+ */
+export const sentOf = (q: Pick<Question, 'dupGroup' | 'id'>) => (q.dupGroup || q.id).split('~')[0];
 
 /** 句子拆成文字、格子、圖：{ t } 或 { k（第幾格，0 起算）, ans（第一種寫法） } 或 { fig } */
 export type ClozePart = { t: string } | { k: number; ans: string } | { fig: string };
@@ -22,13 +34,54 @@ export function clozeParts(stem: string): ClozePart[] {
   if (last < stem.length) out.push({ t: stem.slice(last) });
   return out;
 }
+
+function hashStr(s: string) {
+  let h = 2166136261;
+  for (const c of s) { h ^= c.codePointAt(0)!; h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+/** 固定的打亂順序（背誦頁、錯題回顧用；同一句每次一樣） */
+function seededPerm(n: number, seed: string) {
+  let a = hashStr(seed) || 1;
+  const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const p = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+  if (n > 1 && p.every((x, i) => x === i)) p.push(p.shift()!);
+  return p;
+}
+function orderNames(stem: string): string[] | null {
+  const m = stem.match(/\[\[月相:(.+?)\]\]/);
+  return m && stem.includes('{{' + ORDER_KEY + '}}') ? m[1].split(/[,，、]/).map(x => x.trim()).filter(Boolean) : null;
+}
+/** 新考卷：排序題給一個隨機排列（不會剛好是正確順序） */
+export function clozeFigPerm(q: Question): number[] | undefined {
+  const names = orderNames(q.stem);
+  if (!names) return undefined;
+  let p: number[];
+  do { p = shuffle([...names.keys()]); } while (names.length > 1 && p.every((x, i) => x === i));
+  return p;
+}
+/** 套用代號排列：圖上第 i 個代號畫 names[perm[i]]；{{@順序}} 換成正確順序的代號 */
+export function clozeResolve(stem: string, perm?: unknown, seed = stem): string {
+  const names = orderNames(stem);
+  if (!names) return stem;
+  const p = Array.isArray(perm) && perm.length === names.length ? perm as number[] : seededPerm(names.length, seed);
+  const ans = names.map((_, j) => LET[p.indexOf(j)]).join('');
+  return stem.replace(/\[\[月相:.+?\]\]/, '[[月相:' + p.map(i => names[i]).join(',') + ']]').replace('{{' + ORDER_KEY + '}}', '{{' + ans + '}}');
+}
+const stemOf = (q: Question, perm?: unknown) => clozeResolve(q.stem, perm, sentOf(q));
+
 /** 這題是句子裡第幾格（ID 最後一段，1 起算 → 0 起算） */
 export const clozeIdx = (q: Question) => Number(q.id.split('-').pop()) - 1;
-export const clozeAnswers = (q: Question) => q.answer.split('|').map(x => x.trim()).filter(Boolean);
+export function clozeAnswers(q: Question, perm?: unknown): string[] {
+  if (q.answer.trim() !== ORDER_KEY) return q.answer.split('|').map(x => x.trim()).filter(Boolean);
+  const p = clozeParts(stemOf(q, perm)).find(x => 'k' in x && x.k === clozeIdx(q)) as { ans: string } | undefined;
+  return p ? [p.ans] : [];
+}
 /** 句子裡這一格空著、其他格填好答案（錯題回顧用） */
-export function clozeStem(q: Question): string {
+export function clozeStem(q: Question, perm?: unknown): string {
   const i = clozeIdx(q);
-  return clozeParts(q.stem).map(p => ('t' in p ? p.t : 'fig' in p ? '（看圖）' : p.k === i ? '（　　）' : p.ans)).join('');
+  return clozeParts(stemOf(q, perm)).map(p => ('t' in p ? p.t : 'fig' in p ? '（看圖）' : p.k === i ? '（　　）' : p.ans)).join('');
 }
 
 /** 比對用：去空白、全形英數轉半形、大小寫不分 */
@@ -39,14 +92,14 @@ export function normAns(s: string): string {
     .replace(/台/g, '臺');
 }
 /** 答對：和任一種寫法相同；也接受連著格子前後一個字一起寫（例如「{{公}}轉」寫「公轉」） */
-export function clozeCorrect(q: Question, given: string): boolean {
+export function clozeCorrect(q: Question, given: string, perm?: unknown): boolean {
   const g = normAns(given);
   if (!g) return false;
-  const parts = clozeParts(q.stem), i = parts.findIndex(p => 'k' in p && p.k === clozeIdx(q));
+  const parts = clozeParts(stemOf(q, perm)), i = parts.findIndex(p => 'k' in p && p.k === clozeIdx(q));
   const before = i > 0 && 't' in parts[i - 1] ? normAns((parts[i - 1] as { t: string }).t).slice(-1) : '';
   const after = i >= 0 && i + 1 < parts.length && 't' in parts[i + 1] ? normAns((parts[i + 1] as { t: string }).t).slice(0, 1) : '';
   const letters = (x: string) => x.replace(/[^a-z]/g, '');
-  return clozeAnswers(q).map(normAns).some(a => g === a ||
+  return clozeAnswers(q, perm).map(normAns).some(a => g === a ||
     (/^[a-z]{3,}$/.test(a) && letters(g) === a) ||   // 代號排序（例如 DBFACE）：可寫 D→B→F…、d,b,f…
     (!!after && g === a + after) || (!!before && g === before + a));
 }
@@ -54,34 +107,63 @@ export function clozeCorrect(q: Question, given: string): boolean {
 /**
  * 背誦考卷：從這個單元所有格子抽 n 格。上次答錯的格子先放（最多一半），其餘隨機、盡量分散到不同句子；
  * 照學習單順序排（同一句的格子排在一起）。
+ * 有多種問法的句子只考一種、選到就整組考；上次那種問法有錯，這次換另一種問法。
  */
 export function clozePaper(pool: Question[], n: number, prefer: string[] = []): string[] {
+  const wrong = new Set(prefer);
+  const bySent: Record<string, Record<string, Question[]>> = {};
+  pool.forEach(q => ((bySent[sentOf(q)] ||= {})[q.dupGroup || q.id] ||= []).push(q));
+  const allowed: Question[] = [], must: string[] = [];
+  for (const vs of Object.values(bySent)) {
+    const keys = Object.keys(vs);
+    if (keys.length === 1) { allowed.push(...vs[keys[0]]); continue; }
+    const bad = keys.filter(k => vs[k].some(q => wrong.has(q.id)));
+    const other = keys.filter(k => !bad.includes(k));
+    const pick = shuffle(other.length ? other : keys)[0];
+    allowed.push(...vs[pick]);
+    if (bad.length && !bad.includes(pick)) must.push(shuffle(vs[pick])[0].id);
+  }
+  const okIds = new Set(allowed.map(q => q.id));
   const ids = new Set<string>();
-  shuffle(prefer.filter(id => pool.some(q => q.id === id))).slice(0, Math.floor(n / 2)).forEach(id => ids.add(id));
-  const bySent: Record<string, Question[]> = {};
-  shuffle(pool).forEach(q => (bySent[q.dupGroup || q.id] ||= []).push(q));
-  const sents = shuffle(Object.values(bySent));
+  const byVar: Record<string, Question[]> = {};
+  shuffle(allowed).forEach(q => (byVar[q.dupGroup || q.id] ||= []).push(q));
+  const byId = new Map(allowed.map(q => [q.id, q]));
+  // 選到一種問法就整組都考（沒考的格子會直接顯示答案，同一種問法裡會互相洩題）
+  const add = (id: string) => {
+    const q = byId.get(id)!, g = q.dupGroup || q.id;
+    if (!g.includes('~')) { ids.add(id); return; }
+    const rest = byVar[g].filter(x => !ids.has(x.id));
+    if (ids.size + rest.length <= n) rest.forEach(x => ids.add(x.id));
+  };
+  const half = Math.floor(n / 2);
+  for (const id of [...must, ...shuffle(prefer.filter(id => okIds.has(id) && !must.includes(id)))]) { if (ids.size >= half) break; add(id); }
+  const sents = shuffle(Object.values(byVar));
   for (let round = 0; ids.size < n && sents.some(s => s.length > round); round++) {
-    for (const s of sents) { if (ids.size >= n) break; if (s[round]) ids.add(s[round].id); }
+    for (const s of sents) {
+      if (ids.size >= n) break;
+      if ((s[0].dupGroup || '').includes('~')) { if (round === 0) add(s[0].id); }
+      else if (s[round]) ids.add(s[round].id);
+    }
   }
   const order = new Map(pool.map((q, i) => [q.id, i]));
   return [...ids].sort((a, b) => order.get(a)! - order.get(b)!);
 }
 
-/** 作答頁：抽到的格子依句子分組；沒抽到的格子直接顯示答案 */
 /** 句子在段落裡的編號（ID 0702-B102 → 2） */
 export const sentNo = (sid: string) => Number((sid.match(/-B\d(\d\d)$/) || [])[1]) || 0;
 export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string } | { a: string } | { fig: string })[] }
-export function clozeGroups(ids: string[], byId: Record<string, Question>, pool: Question[]): ClozeGroup[] {
+/** 作答頁：抽到的格子依句子分組；沒抽到的格子直接顯示答案；perms＝這份考卷的代號排列 */
+export function clozeGroups(ids: string[], byId: Record<string, Question>, pool: Question[], perms: Record<string, unknown> = {}): ClozeGroup[] {
   const out: ClozeGroup[] = [];
   const asked = new Set(ids);
   for (const id of ids) {
     const q = byId[id], sid = q.dupGroup || q.id;
     if (out.some(g => g.sid === sid)) continue;
     const sibs = pool.filter(x => (x.dupGroup || x.id) === sid);
+    const perm = sibs.map(x => perms[x.id]).find(Boolean);
     out.push({
-      head: q.groupText, sid, no: sentNo(sid),
-      parts: clozeParts(q.stem).map(p => {
+      head: q.groupText, sid, no: sentNo(sentOf(q)),
+      parts: clozeParts(stemOf(q, perm)).map(p => {
         if ('t' in p) return { t: p.t };
         if ('fig' in p) return { fig: p.fig };
         const s = sibs.find(x => clozeIdx(x) === p.k);
@@ -91,11 +173,14 @@ export function clozeGroups(ids: string[], byId: Record<string, Question>, pool:
   }
   return out;
 }
-/** 背誦頁：整份學習單（依段落） */
+/** 背誦頁：整份學習單（依段落；有多種問法的句子顯示完整句子） */
 export function reciteSheet(pool: Question[]) {
   const seen = new Set<string>();
-  return pool.filter(q => { const s = q.dupGroup || q.id; if (seen.has(s)) return false; seen.add(s); return true; })
-    .map(q => ({ head: q.groupText, no: sentNo(q.dupGroup || q.id), parts: clozeParts(q.stem).map(p => ('t' in p ? { t: p.t } : 'fig' in p ? { fig: p.fig } : { a: p.ans })) }));
+  return pool.filter(q => { const s = sentOf(q); if (seen.has(s)) return false; seen.add(s); return true; })
+    .map(q => {
+      const full = q.dupGroup.includes('~') && q.explanation.includes('{{') ? q.explanation : q.stem;
+      return { head: q.groupText, no: sentNo(sentOf(q)), parts: clozeParts(clozeResolve(full, undefined, sentOf(q))).map(p => ('t' in p ? { t: p.t } : 'fig' in p ? { fig: p.fig } : { a: p.ans })) };
+    });
 }
 
 /**

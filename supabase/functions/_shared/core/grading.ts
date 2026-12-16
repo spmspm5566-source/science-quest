@@ -49,7 +49,7 @@ export function gradeOne(q: Question, raw: unknown, perm: number[] = []): Graded
   }
   if (q.form === 'cloze') {
     const given = raw == null ? '' : String(raw).trim();
-    return { correct: clozeCorrect(q, given), given, givenText: given || '（未作答）', rightText: clozeAnswers(q).join(' 或 '), misconception: '' };
+    return { correct: clozeCorrect(q, given, perm), given, givenText: given || '（未作答）', rightText: clozeAnswers(q, perm).join(' 或 '), misconception: '' };
   }
   if (q.form === 'short') {
     // 簡答題不自動計分（目前只用在老師講解）；完全相同才算對

@@ -123,20 +123,26 @@ def add_recite(questions):
         for si, (head, sents) in enumerate(mod.SECTIONS, 1):
             for ti, sent in enumerate(sents, 1):
                 sid = f"{mod.UNIT}-B{si}{ti:02d}"
-                answers = blank.findall(sent)
-                if not answers:
-                    raise ValueError(f"{f.name} 這句沒有格子：{sent}")
-                for k, ans in enumerate(answers, 1):
-                    n += 1
+                # 句子可以是 (完整句子, [問法1, 問法2, …])：相依的格子分開問，每次考試只考一種問法（老師 2026-12-16）
+                full, variants = (sent[0], list(sent[1])) if isinstance(sent, tuple) else (sent, [sent])
+                if not blank.findall(full):
+                    raise ValueError(f"{f.name} 這句沒有格子：{full}")
+                n += len(blank.findall(full))
+                for vi, vs in enumerate(variants, 1):
+                  answers = blank.findall(vs)
+                  if not answers:
+                      raise ValueError(f"{f.name} 這個問法沒有格子：{vs}")
+                  multi = len(variants) > 1
+                  for k, ans in enumerate(answers, 1):
                     questions.append({
-                        "id": f"{sid}-{k}", "unit": mod.UNIT, "stage": "L0", "form": "cloze", "types": ["背誦"],
-                        "concept": "", "stem": sent, "stem_images": [], "group_id": "", "group_text": head, "group_images": [],
-                        "options": [], "answer": ans, "tolerance": 0.0, "explanation": "", "explanation_images": [],
-                        "explanation_source": "", "dup_group": sid, "auto_paper": True, "difficulty": "",
+                        "id": f"{sid}-v{vi}-{k}" if multi else f"{sid}-{k}", "unit": mod.UNIT, "stage": "L0", "form": "cloze", "types": ["背誦"],
+                        "concept": "", "stem": vs, "stem_images": [], "group_id": "", "group_text": head, "group_images": [],
+                        "options": [], "answer": ans, "tolerance": 0.0, "explanation": full if multi else "", "explanation_images": [],
+                        "explanation_source": "", "dup_group": f"{sid}~{vi}" if multi else sid, "auto_paper": True, "difficulty": "",
                         "source_type": "自編", "source_name": getattr(mod, "SOURCE", "學習單"), "year": "", "adapted": False,
                         "note": "L0 背誦", "status": "PUBLISHED", "concepts": []})
         counts[mod.UNIT] = n
-        print(f"{mod.UNIT} L0 背誦：{n} 格（{f.name}）")
+        print(f"{mod.UNIT} L0 背誦：背誦頁 {n} 格、題庫 {sum(1 for q in questions if q['unit'] == mod.UNIT and q['stage'] == 'L0')} 格（{f.name}）")
     return counts
 
 
