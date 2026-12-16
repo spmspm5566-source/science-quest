@@ -40,12 +40,13 @@ def lst(v):
 
 
 # 大單元複習（2026-12-13 老師決定，照 735 輕鬆讀理化、康軒麻辣地科的大單元切法）
+# 名稱編號（2026-12-17 老師定）：理化照 735 單元號（第三冊起累加：熱5、物質構造6、電15）；地科照麻辣地科單元號並加「地科」
 # R1、R2 由系統執行時引用成員單元的題目；預設不開放，老師在複習期從後台開放。
 REVIEW_UNITS = [
     {"code": "R8-HEAT", "name": "單元五總複習：溫度與熱量", "subject": "理化", "members": ["8-0501", "8-0502", "8-0503", "8-0504", "8-0505"]},
     {"code": "R8-MATTER", "name": "單元六總複習：物質的構造", "subject": "理化", "members": ["8-0601", "8-0602", "8-0603", "8-0604", "8-0605"]},
-    {"code": "R9-ELEC", "name": "單元四總複習：電", "subject": "理化", "members": ["0401", "0402", "0403", "0404"]},
-    {"code": "R9-SKY", "name": "單元七總複習：運動中的天體", "subject": "地科", "members": ["0701", "0702", "0703"]},
+    {"code": "R9-ELEC", "name": "單元十五總複習：電", "subject": "理化", "members": ["0401", "0402", "0403", "0404"]},
+    {"code": "R9-SKY", "name": "地科單元三總複習：運動中的天體", "subject": "地科", "members": ["0701", "0702", "0703"]},
 ]
 REVIEW_STAGES_FROM = {"R1": ("L1", "L2"), "R2": ("L3", "L4")}
 
@@ -337,6 +338,8 @@ def main():
                 unit_stages.append({"org_id": None, "unit": r["code"], "stage": st, "ord": i + 1,
                                     "pass_score": None, "per_paper": None, "open": False})
         add_r3(r["code"], questions, unit_stages, {c["code"] for c in concepts_list(wb)})
+    # 照冊次累加排序（二上→三上…，同年級維持原順序；大單元已插在成員之後）
+    order.sort(key=lambda c: units[c]["grade"])
     for i, c in enumerate(order):
         units[c]["ord"] = i
     units = {c: units[c] for c in order}
