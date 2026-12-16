@@ -12,9 +12,11 @@ const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 async function orgOf(req: Req, email: string) {
   const [m] = await req.db.select('org_members', { email });
   if (m) return { orgId: m.org_id as string, teacher: m };
+  const [g] = await req.db.select('guest_testers', { email });
+  if (g) { req.guest = true; return { orgId: g.org_id as string, teacher: null }; }
   const domain = email.split('@')[1] || '';
   const [o] = await req.db.select('organizations', { email_domain: domain });
-  if (!o) fail('這個帳號（' + email + '）不是學校帳號，請改用學校的 Google 帳號登入');
+  if (!o) fail('這個帳號（' + email + '）不是學校帳號，請改用學校的 Google 帳號登入（校外測試者請先請老師把這個帳號加進「校外測試帳號」）');
   return { orgId: o.id as string, teacher: null };
 }
 
@@ -44,6 +46,7 @@ const TEACHER: Record<string, (req: Req, me: S.Me, a: Row) => Promise<unknown>> 
   saveRoster: T.saveRoster, unbind: T.unbind, approve: T.approve, approveAll: (req, me) => T.approveAll(req, me),
   grades: T.grades, spectrum: T.spectrum, history: T.history, archiveGraduates: (req, me) => T.archiveGraduates(req, me),
   getSettings: (req, me) => T.getSettings(req, me), saveSettings: T.saveSettings,
+  guests: (req, me) => T.guests(req, me), addGuest: T.addGuest, removeGuest: T.removeGuest,
   teachers: (req, me) => T.teachers(req, me), addTeacher: T.addTeacher, removeTeacher: T.removeTeacher,
 };
 

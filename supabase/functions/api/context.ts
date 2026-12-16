@@ -101,6 +101,8 @@ export function cmpCls(a: string, b: string) {
   return String(a).localeCompare(String(b), 'zh-Hant', { numeric: true });
 }
 export const eliteOnly = (r: Row) => String(r.note || '').includes(ELITE_ONLY) && !!clsKey(r.elite_class);
+/** 測試用座號（名單備註有「測試」，例如測試班 399）：校外測試帳號只能綁這些 */
+export const isTestSeat = (r: Row) => String(r.note || '').includes('測試');
 export const inactiveNote = (r: Row) => (String(r.note || '').includes('自學') ? '自學' : '');
 
 export function inSummer(cfg: Cfg, now: number) {
@@ -146,6 +148,8 @@ export interface Ctx {
 export class Req {
   cfg: Cfg = { ...DEFAULT_CONFIG };
   orgId = '';
+  /** 校外測試帳號登入（只能綁測試座號） */
+  guest = false;
   bank!: Bank;
   roster: Row[] = [];
   slots: Row[] = [];

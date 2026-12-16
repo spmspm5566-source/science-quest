@@ -885,3 +885,31 @@ export async function removeTeacher(req: Req, me: Me, a: Row) {
   return teachers(req, me);
 }
 
+
+// ======================= 校外測試帳號（2026-12-16） =======================
+export async function guests(req: Req, me: Me) {
+  requireTeacher(me);
+  return (await req.db.select('guest_testers', { org_id: req.orgId }, { order: [['added_at', 'asc']] })).map(g => ({ email: g.email, name: g.name, addedAt: g.added_at }));
+}
+export async function addGuest(req: Req, me: Me, a: Row) {
+  await requireOwner(req, me);
+  const email = String(a.email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail('email 格式不正確');
+  const domain = email.split('@')[1];
+  const [o] = await req.db.select('organizations', { id: req.orgId });
+  if (o?.email_domain === domain) fail('學校帳號不用加，直接登入就可以');
+  if ((await req.db.select('org_members', { email })).length) fail('這是老師帳號，不能當測試帳號');
+  const [other] = await req.db.select('guest_testers', { email });
+  if (other && other.org_id !== req.orgId) fail('這個帳號已經是別的學校的測試帳號');
+  await req.db.upsert('guest_testers', [{ email, org_id: req.orgId, name: String(a.name || '').trim(), added_at: req.iso, added_by: me.email }], ['email']);
+  return guests(req, me);
+}
+/** 移除後就不能登入；綁定的測試座號一起解除 */
+export async function removeGuest(req: Req, me: Me, a: Row) {
+  await requireOwner(req, me);
+  const email = String(a.email || '').trim().toLowerCase();
+  await req.db.delete('guest_testers', { org_id: req.orgId, email });
+  await req.db.update('roster', { org_id: req.orgId, email }, { email: null });
+  await req.db.update('roster', { org_id: req.orgId, pending_email: email }, { pending_email: null, pending_at: null });
+  return guests(req, me);
+}

@@ -58,6 +58,8 @@ export function Settings() {
       </form>
     </Card>
 
+    <Guests />
+
     <Card title="畢業生彙總">
       <Muted className="mb-2">每年 7/1 起第一次打開系統會自動升年級（三年級畢業）。畢業生的逐題作答會彙總成各題統計（歷屆統計還看得到），然後從主資料刪除。只有系統管理者可以操作。</Muted>
       <Btn small kind="warn" onClick={async () => {
@@ -66,4 +68,34 @@ export function Settings() {
       }}>彙總畢業生</Btn>
     </Card>
   </>;
+}
+
+/** 校外測試帳號：gmail 等非學校帳號，加進來後可以登入，但只能綁測試班（名單備註有「測試」）的座號 */
+function Guests() {
+  const { ask, toast } = useUi();
+  const g = useLoad(() => call('guests'), []);
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const run = async (p: Promise<unknown>, msg: string) => { try { await p; toast(msg); g.reload(); return true; } catch (e) { toast(errMsg(e)); return false; } };
+  return (
+    <Card title="校外測試帳號">
+      <Muted className="mb-2">請校外的人幫忙測試：把他的 Google 帳號（例如 gmail）加進來，他就能用自己的帳號登入，但只能選測試班（399）的座號，申請後一樣要在「本節課」確認。測完按「移除」，他就不能再登入，綁定的座號也會一起解除。只有系統管理者可以加入、移除。</Muted>
+      {g.error ? <ErrorBox error={g.error} /> : !g.data ? <Loading /> : (
+        <div className="mb-3">
+          {!g.data.length && <Muted>目前沒有校外測試帳號。</Muted>}
+          {g.data.map((m: any) => (
+            <div key={m.email} className="flex flex-wrap items-center gap-2 border-t border-line py-2 first:border-0">
+              <span className="min-w-0 flex-1 truncate">{m.name || '（未填姓名）'} <span className="text-sm text-muted">{m.email}</span></span>
+              <Btn small kind="danger" onClick={async () => { if (await ask('移除測試帳號 ' + m.email + '？他將不能再登入，綁定的測試座號也會解除。', '移除', true)) run(call('removeGuest', { email: m.email }), '已移除'); }}>移除</Btn>
+            </div>
+          ))}
+        </div>
+      )}
+      <form className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]" onSubmit={async e => { e.preventDefault(); if (await run(call('addGuest', { email, name }), '已加入 ' + email)) { setEmail(''); setName(''); } }}>
+        <Input type="email" placeholder="測試者的 Google 帳號（gmail）" value={email} onChange={e => setEmail(e.target.value)} />
+        <Input placeholder="姓名或備註" value={name} onChange={e => setName(e.target.value)} />
+        <Btn type="submit" disabled={!email.trim()}>加入</Btn>
+      </form>
+    </Card>
+  );
 }

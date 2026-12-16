@@ -6,7 +6,7 @@ import {
   optionPerm, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, shuffle, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
 } from '../_shared/core/index.ts';
 import {
-  type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, keyWindows, num,
+  type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, isTestSeat, keyWindows, num,
   sceneLabel, seatKey, termNow,
 } from './context.ts';
 
@@ -232,7 +232,7 @@ function bindOptions(req: Req) {
   const by: Record<string, string[]> = {};
   req.roster.forEach(r => {
     const c = clsKey(r.cls);
-    if (!c || r.email || r.pending_email || inactiveNote(r) || !String(r.name || '').trim()) return;
+    if (!c || r.email || r.pending_email || inactiveNote(r) || !String(r.name || '').trim() || (req.guest && !isTestSeat(r))) return;
     (by[c] ||= []).push(seatKey(r.seat));
   });
   return Object.keys(by).sort(cmpCls).map(c => ({ cls: c, seats: by[c].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)) }));
@@ -245,6 +245,7 @@ async function checkBind(req: Req, real: string, cls: unknown, seat: unknown) {
   const r = req.roster.find(x => clsKey(x.cls) === clsKey(cls) && seatKey(x.seat) === seatKey(seat));
   if (!r || !String(r.name || '').trim()) fail('名單裡沒有 ' + cls + ' 班 ' + seat + ' 號，請確認班級和座號');
   if (inactiveNote(r!)) fail('這個座號目前不能登入，請找老師');
+  if (req.guest && !isTestSeat(r!)) fail('校外測試帳號只能選測試班的座號');
   if (r!.email) fail('這個座號已經被綁定了；如果不是你綁的，請找老師解除');
   if (r!.pending_email) fail('這個座號已經有人申請、正在等老師確認；如果不是你，請找老師');
   return r!;

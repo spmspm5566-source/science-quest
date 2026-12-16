@@ -256,6 +256,26 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     expect(row.cdetail['0702']).toMatch(/補考/);
   });
 
+  it('校外測試帳號：沒加入不能登入；加入後只能選測試座號；移除後不能登入、座號解除', async () => {
+    const T = 'teacher@' + DOMAIN, G = 'tester@gmail.com';
+    const [org] = await db.select('organizations', {});
+    await db.insert('roster', [1, 2].map(i => ({ org_id: org.id, cls: '399', seat: String(i), name: '測試學生' + i, note: '測試用' })));
+    expect(await err(G, 'init')).toMatch(/不是學校帳號/);
+    expect(await err(T, 'addGuest', { email: 's20@' + DOMAIN })).toMatch(/學校帳號不用加/);
+    await ok(T, 'addGuest', { email: 'Tester@Gmail.com', name: '朋友' });
+    const r = await ok(G, 'init');
+    expect(r.bind.map((x: any) => x.cls)).toEqual(['399']);
+    expect(await err(G, 'bind', { cls: '303', seat: '21' })).toMatch(/只能選測試班/);
+    await ok(G, 'bind', { cls: '399', seat: '2' });
+    await db.update('roster', { cls: '399', seat: '2' }, { email: G, pending_email: null });
+    await ok(G, 'setGroup', { group: '1', role: '組員' });
+    expect((await ok(G, 'init')).me.student.cls).toBe('399');
+    expect((await ok(T, 'guests')).map((x: any) => x.email)).toEqual([G]);
+    await ok(T, 'removeGuest', { email: G });
+    expect(await err(G, 'init')).toMatch(/不是學校帳號/);
+    expect((await db.select('roster', { cls: '399', seat: '2' }))[0].email).toBeNull();
+  });
+
   it('綜合複習、學習紀錄', async () => {
     const s1 = 's1@' + DOMAIN;
     expect(await err(s1, 'review', { units: ['0402'], stage: '全部', n: 10 })).toMatch(/還沒有已過關/);
