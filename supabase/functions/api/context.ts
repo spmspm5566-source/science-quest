@@ -71,12 +71,21 @@ async function loadBankData(db: Db): Promise<BankData> {
   };
 }
 
-export async function bankFor(db: Db, cfg: Cfg, now: number) {
+/**
+ * 校外測試帳號看得到的題目（2026-12-16 老師要求避免版權問題）：會考、基測公開試題（依法令舉行之考試試題，
+ * 著作權法第 9 條不受保護）、老師自編、AI 出題（沒有圖片的；圖片可能取自課本）。出版社題庫一律不出。
+ */
+export const GUEST_SOURCES = ['會考', '基測', '自編', 'AI出題'];
+export const guestOK = (q: Question) => GUEST_SOURCES.includes(q.sourceType)
+  && !(q.sourceType === 'AI出題' && (q.stemImages.length || q.groupImages.length || q.explanationImages.length || q.options.some(o => o.images.length)));
+
+export async function bankFor(db: Db, cfg: Cfg, now: number, guest = false) {
   if (!bankCache || now - bankCache.at > BANK_TTL) bankCache = { at: now, data: await loadBankData(db), prepared: {} };
   const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] !== '否', expMin: num(cfg, '實驗關最少題數') };
-  const key = JSON.stringify(bc);
+  const key = JSON.stringify(bc) + (guest ? '|guest' : '');
   if (!bankCache.prepared[key]) {
-    const bank = expandReviews(prepareBank(bankCache.data.raw, bc), bankCache.data.reviews);
+    const raw = guest ? bankCache.data.raw.filter(guestOK) : bankCache.data.raw;
+    const bank = expandReviews(prepareBank(raw, bc), bankCache.data.reviews);
     bankCache.prepared[key] = { bank, byId: Object.fromEntries(bank.map(q => [q.id, q])) };
   }
   return { ...bankCache.data, ...bankCache.prepared[key] };
@@ -148,8 +157,9 @@ export interface Ctx {
 export class Req {
   cfg: Cfg = { ...DEFAULT_CONFIG };
   orgId = '';
-  /** 校外測試帳號登入（只能綁測試座號） */
+  /** 校外測試帳號登入（只能綁測試座號、只出沒有版權問題的題目） */
   guest = false;
+  guestRow: Row | null = null;
   bank!: Bank;
   roster: Row[] = [];
   slots: Row[] = [];
@@ -171,7 +181,7 @@ export class Req {
     settings.forEach(s => { if (String(s.value).trim() !== '') this.cfg[s.key] = String(s.value); });
     this.roster = roster; this.slots = slots;
     this.groups = await this.db.select('groups', { org_id: orgId, period: this.period }, { order: [['id', 'asc']] });
-    this.bank = await bankFor(this.db, this.cfg, this.now);
+    this.bank = await bankFor(this.db, this.cfg, this.now, this.guest);
   }
   get period() { return String(this.cfg['目前分組期間'] || '1'); }
 

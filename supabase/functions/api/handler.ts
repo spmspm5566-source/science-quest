@@ -4,6 +4,16 @@ import { type Ctx, Req, UserError, fail } from './context.ts';
 import * as S from './student.ts';
 import * as T from './teacher.ts';
 
+/** 校外測試須知（老師 2026-12-16）：改內容要換版本，已同意的人不用重新同意（版本記在 guest_testers） */
+export const GUEST_NOTICE_VERSION = '2026-12-16';
+export const GUEST_NOTICE = [
+  '這是「自然科差異化闖關」的測試版本，只供教學研究與功能測試，不涉及任何商業行為，也不對外公開。',
+  '測試帳號只會看到國中教育會考、基測的公開試題，以及老師自編、AI 生成的題目；不包含出版社題庫與課本圖片。',
+  '系統畫面與題目內容請勿截圖、錄影、轉傳或公開；畫面上的浮水印會標示您的帳號。',
+  '您的作答紀錄只用來改進系統，測試結束後老師會移除您的帳號與綁定。',
+  '有任何問題請聯絡邀請您測試的老師。',
+];
+
 export interface Call { action: string; args?: Row; as?: string }
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
@@ -13,7 +23,7 @@ async function orgOf(req: Req, email: string) {
   const [m] = await req.db.select('org_members', { email });
   if (m) return { orgId: m.org_id as string, teacher: m };
   const [g] = await req.db.select('guest_testers', { email });
-  if (g) { req.guest = true; return { orgId: g.org_id as string, teacher: null }; }
+  if (g) { req.guest = true; req.guestRow = g; return { orgId: g.org_id as string, teacher: null }; }
   const domain = email.split('@')[1] || '';
   const [o] = await req.db.select('organizations', { email_domain: domain });
   if (!o) fail('這個帳號（' + email + '）不是學校帳號，請改用學校的 Google 帳號登入（校外測試者請先請老師把這個帳號加進「校外測試帳號」）');
@@ -61,6 +71,16 @@ export async function handle(ctx: Ctx, email: string, call: Call): Promise<{ ok:
     if (await T.ensureSchoolYear(req)) await req.load(orgId);   // 7/1 升年級後重讀名單
     const a = call.args || {};
     let data: unknown;
+    // 校外測試帳號：第一次登入要先同意測試須知，同意前什麼都不能做
+    if (req.guest && !req.guestRow!.agreed_at) {
+      if (call.action === 'guestAgree') {
+        if (a.notice !== GUEST_NOTICE_VERSION) fail('測試須知已更新，請重新整理後再同意');
+        await req.db.update('guest_testers', { email: real }, { agreed_at: req.iso, notice_version: GUEST_NOTICE_VERSION });
+        return { ok: true, data: true };
+      }
+      if (call.action === 'init') return { ok: true, data: { guestNotice: { version: GUEST_NOTICE_VERSION, items: GUEST_NOTICE }, me: { email: real } } };
+      fail('請先閱讀並同意測試須知（重新整理就會出現）');
+    }
     if (call.action === 'bindLookup') data = await S.bindLookup(req, real, a);
     else if (call.action === 'bind') data = await S.bind(req, real, a);
     else if (call.action === 'cancelBind') data = await S.cancelBind(req, real);
@@ -68,6 +88,7 @@ export async function handle(ctx: Ctx, email: string, call: Call): Promise<{ ok:
       const me = await meOf(req, real, teacher, call.as);
       if (call.action === 'init') {
         const d = await S.init(req, me, real) as Row;
+        if (req.guest) (d.me as Row).guest = true;
         if (d.units && me.student) { const lr = await T.liveFor(req, me.student.key); d.live = lr ? { liveId: lr.id, unit: lr.unit } : null; }
         data = d;
       } else if (STUDENT[call.action]) data = await STUDENT[call.action](req, me, a);

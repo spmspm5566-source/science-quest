@@ -263,13 +263,26 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     expect(await err(G, 'init')).toMatch(/不是學校帳號/);
     expect(await err(T, 'addGuest', { email: 's20@' + DOMAIN })).toMatch(/學校帳號不用加/);
     await ok(T, 'addGuest', { email: 'Tester@Gmail.com', name: '朋友' });
+    const n = await ok(G, 'init');
+    expect(n.guestNotice.items.join()).toMatch(/不涉及任何商業行為/);
+    expect(await err(G, 'bind', { cls: '399', seat: '2' })).toMatch(/測試須知/);
+    expect(await err(G, 'guestAgree', { notice: 'old' })).toMatch(/已更新/);
+    await ok(G, 'guestAgree', { notice: n.guestNotice.version });
+    expect((await ok(T, 'guests'))[0].agreedAt).toBeTruthy();
     const r = await ok(G, 'init');
+    expect(r.me.guest).toBe(true);
     expect(r.bind.map((x: any) => x.cls)).toEqual(['399']);
     expect(await err(G, 'bind', { cls: '303', seat: '21' })).toMatch(/只能選測試班/);
     await ok(G, 'bind', { cls: '399', seat: '2' });
     await db.update('roster', { cls: '399', seat: '2' }, { email: G, pending_email: null });
     await ok(G, 'setGroup', { group: '1', role: '組員' });
-    expect((await ok(G, 'init')).me.student.cls).toBe('399');
+    const gi = await ok(G, 'init');
+    expect(gi.me.student.cls).toBe('399');
+    // 只出會考、基測、自編、AI 出題，不出出版社題庫
+    const st = gi.units.flatMap((u: any) => u.stages.filter((x: any) => x.status === '可作答').map((x: any) => [u.unit, x.stage]));
+    expect(st.length).toBeGreaterThan(0);
+    const gp = await ok(G, 'start', { unit: st[0][0], stage: st[0][1] });
+    gp.items.forEach((it: any) => expect(['會考', '基測', '自編', 'AI出題']).toContain(bank[it.qid.split('~').pop()].sourceType));
     expect((await ok(T, 'guests')).map((x: any) => x.email)).toEqual([G]);
     await ok(T, 'removeGuest', { email: G });
     expect(await err(G, 'init')).toMatch(/不是學校帳號/);

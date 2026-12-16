@@ -10,7 +10,9 @@ export interface StageInfo {
 }
 export interface UnitInfo { unit: string; name: string; done: boolean | null; stages: StageInfo[]; kind?: string; members?: string[] }
 export interface InitData {
-  me: { email: string; isTeacher: boolean; impersonating: boolean; teacherName: string; student: Student | null };
+  me: { email: string; isTeacher: boolean; impersonating: boolean; teacherName: string; student: Student | null; guest?: boolean };
+  /** 校外測試帳號還沒同意測試須知 */
+  guestNotice?: { version: string; items: string[] };
   term: string;
   pending?: { cls: string; seat: string; name: string };
   graduated?: string;

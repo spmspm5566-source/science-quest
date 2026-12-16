@@ -87,6 +87,8 @@ function Main({ email, onLogout }: { email: string; onLogout: () => void }) {
     </div>
   ) : null;
 
+  if (d?.guestNotice) return <Shell who={email} right={right}><GuestNotice n={d.guestNotice} onDone={init.reload} /></Shell>;
+  const gb = d?.me.guest ? <><GuestBanner /><Watermark text={email} /></> : null;
   if (!d) {
     return <Shell who={email} right={right} banner={banner}>{init.error ? <><ErrorBox error={init.error} retry={init.reload} />{asId && <Btn className="mt-3" kind="plain" onClick={() => impersonate(null)}>結束測試</Btn>}</> : <Loading />}</Shell>;
   }
@@ -94,7 +96,40 @@ function Main({ email, onLogout }: { email: string; onLogout: () => void }) {
     return <Suspense fallback={<Shell who={who} right={right}><Loading /></Shell>}><Teacher shell={(tabs, body) => <Shell who={who} right={right} tabs={tabs}>{body}</Shell>} onImpersonate={impersonate} /></Suspense>;
   }
   if (!st || st.needGroup) {
-    return <Shell who={who} right={right} banner={banner}><Onboard init={d} reload={init.reload} />{!st && !d.bind && !d.pending && !d.graduated && <Muted>（沒有可以顯示的畫面）</Muted>}</Shell>;
+    return <Shell who={who} right={right} banner={banner || gb}><Onboard init={d} reload={init.reload} />{!st && !d.bind && !d.pending && !d.graduated && <Muted>（沒有可以顯示的畫面）</Muted>}</Shell>;
   }
-  return <StudentApp init={d} reload={init.reload} shell={(tabs, body) => <Shell who={who} right={right} tabs={tabs} banner={banner}>{body}</Shell>} />;
+  return <StudentApp init={d} reload={init.reload} shell={(tabs, body) => <Shell who={who} right={right} tabs={tabs} banner={banner || gb}>{body}</Shell>} />;
+}
+
+/** 校外測試須知：勾選同意後才能使用（同意時間、版本記在伺服器） */
+function GuestNotice({ n, onDone }: { n: { version: string; items: string[] }; onDone: () => void }) {
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const agree = async () => {
+    setBusy(true);
+    try { await call('guestAgree', { notice: n.version }); onDone(); } catch (e) { setErr(errMsg(e)); setBusy(false); }
+  };
+  return (
+    <div className="mx-auto max-w-xl">
+      <Card title="校外測試須知">
+        <ol className="list-decimal space-y-2 pl-6 leading-relaxed">{n.items.map((x, i) => <li key={i}>{x}</li>)}</ol>
+        <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-xl bg-slate-50 p-3">
+          <input type="checkbox" className="mt-1 h-5 w-5" checked={ok} onChange={e => setOk(e.target.checked)} />
+          <span>我已閱讀並同意以上說明，只用於測試，不截圖、不轉傳、不公開。</span>
+        </label>
+        <Btn className="mt-3 w-full" disabled={!ok || busy} onClick={agree}>同意並開始測試</Btn>
+        {err && <p className="mt-3 text-red-700">{err}</p>}
+        <Muted className="mt-2">須知版本 {n.version}</Muted>
+      </Card>
+    </div>
+  );
+}
+function GuestBanner() {
+  return <div className="bg-rose-100 px-4 py-1.5 text-center text-sm text-rose-900">測試版本・僅供教學研究測試，不涉及商業或公開使用・請勿截圖、轉傳</div>;
+}
+/** 浮水印：整個畫面斜著重複測試者帳號，不擋點擊 */
+function Watermark({ text }: { text: string }) {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><text x='0' y='120' transform='rotate(-25 160 100)' font-size='15' fill='rgba(100,116,139,0.16)' font-family='sans-serif'>${text.replace(/[<>&'"]/g, '')}・測試版本</text></svg>`;
+  return <div aria-hidden className="pointer-events-none fixed inset-0 z-50" style={{ backgroundImage: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")` }} />;
 }

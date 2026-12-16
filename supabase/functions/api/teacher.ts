@@ -889,7 +889,7 @@ export async function removeTeacher(req: Req, me: Me, a: Row) {
 // ======================= 校外測試帳號（2026-12-16） =======================
 export async function guests(req: Req, me: Me) {
   requireTeacher(me);
-  return (await req.db.select('guest_testers', { org_id: req.orgId }, { order: [['added_at', 'asc']] })).map(g => ({ email: g.email, name: g.name, addedAt: g.added_at }));
+  return (await req.db.select('guest_testers', { org_id: req.orgId }, { order: [['added_at', 'asc']] })).map(g => ({ email: g.email, name: g.name, addedAt: g.added_at, agreedAt: g.agreed_at || null }));
 }
 export async function addGuest(req: Req, me: Me, a: Row) {
   await requireOwner(req, me);

@@ -69,6 +69,7 @@ function bankWith(req: Req, act: Active): Record<string, Question> {
   return Object.keys(gen).length ? { ...req.bank.byId, ...gen } : req.bank.byId;
 }
 async function conceptFigs(req: Req, code: string) {
+  if (req.guest) return [];   // 觀念圖解可能取自課本，校外測試不顯示
   const names = req.bank.concepts[code]?.figures || [];
   if (!names.length) return [];
   const map = await req.ctx.images(names);
