@@ -9,35 +9,39 @@ function useRoster() {
   return useLoad(() => call('teacherRoster', { view: t.view }), [t.view]);
 }
 
-/** 單元進度表：上方按鈕切換冊別（二上、二下、三上、三下、理化總複習、地科總複習；2026-12-17 老師要求） */
-function UnitDoneTable({ g, onToggle }: { g: any; onToggle: (cls: string, unit: string, done: boolean) => void }) {
-  const terms = termsOf(g.units);
+/** 單元進度：最上面一排冊別按鈕（二上、二下、三上、三下、理化總複習、地科總複習；2026-12-17 老師要求），
+ *  按哪一冊就只列那一冊的單元（各年級班級各一張表，沒有該冊單元的年級不顯示） */
+function UnitDone({ groups, onToggle }: { groups: any[]; onToggle: (cls: string, unit: string, done: boolean) => void }) {
+  const terms = termsOf(groups.flatMap(g => g.units));
   const [pick, setPick] = useState('');
   const term = terms.includes(pick) ? pick : terms[0] || '';
-  const units = terms.length > 1 ? g.units.filter((u: any) => u.term === term) : g.units;
-  return (
-    <div className="mb-3">
-      {terms.length > 1 && <div className="mb-2 flex flex-wrap gap-2">
-        {terms.map(t => <Btn key={t} small kind={t === term ? undefined : 'plain'} onClick={() => setPick(t)}>{t}</Btn>)}
-      </div>}
-      <div className="overflow-x-auto">
-        <table className="tbl">
-          <thead><tr><th className="sticky-col">單元</th>{g.classes.map((c: string) => <th key={c} className="text-center">{c}</th>)}</tr></thead>
-          <tbody>{units.map((u: any) => (
-            <tr key={u.unit}>
-              <td className="sticky-col min-w-40">{u.name}</td>
-              {g.classes.map((c: string) => {
-                const on = !!g.done[c]?.[u.unit];
-                return <td key={c} className="text-center">
-                  <input type="checkbox" className="h-6 w-6 accent-[var(--color-st-pass)]" checked={on} onChange={() => onToggle(c, u.unit, !on)} />
-                </td>;
-              })}
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-    </div>
-  );
+  return <>
+    {terms.length > 1 && <div className="mb-3 flex flex-wrap gap-2">
+      {terms.map(t => <Btn key={t} small kind={t === term ? undefined : 'plain'} onClick={() => setPick(t)}>{t}</Btn>)}
+    </div>}
+    {groups.map(g => {
+      const units = terms.length > 1 ? g.units.filter((u: any) => u.term === term) : g.units;
+      if (!units.length) return null;
+      return (
+        <div key={g.grade} className="mb-3 overflow-x-auto">
+          <table className="tbl">
+            <thead><tr><th className="sticky-col">單元</th>{g.classes.map((c: string) => <th key={c} className="text-center">{c}</th>)}</tr></thead>
+            <tbody>{units.map((u: any) => (
+              <tr key={u.unit}>
+                <td className="sticky-col min-w-40">{u.name}</td>
+                {g.classes.map((c: string) => {
+                  const on = !!g.done[c]?.[u.unit];
+                  return <td key={c} className="text-center">
+                    <input type="checkbox" className="h-6 w-6 accent-[var(--color-st-pass)]" checked={on} onChange={() => onToggle(c, u.unit, !on)} />
+                  </td>;
+                })}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      );
+    })}
+  </>;
 }
 
 // ======================= 本節課 =======================
@@ -76,7 +80,7 @@ export function Period() {
     {d.unitDone.length > 0 && (
       <Card title="單元進度（在家自學）">
         <Muted className="mb-2">打勾＝老師已經上完這個單元：學生在家可以做全部關卡；還沒上完只能做前兩關（課前自學）。</Muted>
-        {d.unitDone.map((g: any) => <UnitDoneTable key={g.grade} g={g} onToggle={(c, u, done) => run(() => call('setUnitDone', { cls: c, unit: u, done }))} />)}
+        <UnitDone groups={d.unitDone} onToggle={(c, u, done) => run(() => call('setUnitDone', { cls: c, unit: u, done }))} />
       </Card>
     )}
 
