@@ -64,7 +64,9 @@ export function clozePaper(pool: Question[], n: number, prefer: string[] = []): 
 }
 
 /** 作答頁：抽到的格子依句子分組；沒抽到的格子直接顯示答案 */
-export interface ClozeGroup { head: string; sid: string; parts: ({ t: string } | { qid: string } | { a: string })[] }
+/** 句子在段落裡的編號（ID 0702-B102 → 2） */
+export const sentNo = (sid: string) => Number((sid.match(/-B\d(\d\d)$/) || [])[1]) || 0;
+export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string } | { a: string })[] }
 export function clozeGroups(ids: string[], byId: Record<string, Question>, pool: Question[]): ClozeGroup[] {
   const out: ClozeGroup[] = [];
   const asked = new Set(ids);
@@ -73,7 +75,7 @@ export function clozeGroups(ids: string[], byId: Record<string, Question>, pool:
     if (out.some(g => g.sid === sid)) continue;
     const sibs = pool.filter(x => (x.dupGroup || x.id) === sid);
     out.push({
-      head: q.groupText, sid,
+      head: q.groupText, sid, no: sentNo(sid),
       parts: clozeParts(q.stem).map(p => {
         if ('t' in p) return { t: p.t };
         const s = sibs.find(x => clozeIdx(x) === p.k);
@@ -87,7 +89,7 @@ export function clozeGroups(ids: string[], byId: Record<string, Question>, pool:
 export function reciteSheet(pool: Question[]) {
   const seen = new Set<string>();
   return pool.filter(q => { const s = q.dupGroup || q.id; if (seen.has(s)) return false; seen.add(s); return true; })
-    .map(q => ({ head: q.groupText, parts: clozeParts(q.stem).map(p => ('t' in p ? { t: p.t } : { a: p.ans })) }));
+    .map(q => ({ head: q.groupText, no: sentNo(q.dupGroup || q.id), parts: clozeParts(q.stem).map(p => ('t' in p ? { t: p.t } : { a: p.ans })) }));
 }
 
 /**

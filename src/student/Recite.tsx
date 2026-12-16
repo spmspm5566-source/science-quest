@@ -25,7 +25,7 @@ export function Recite({ unit, onBack, onExam }: { unit: string; onBack: () => v
           return (
             <div key={gi}>
               {showHead && <h3 className="mb-2 mt-4 font-bold text-brand first:mt-0">{g.head}</h3>}
-              <p className="stem mb-3 leading-[2.4]">
+              <div className="mb-3 flex gap-1.5"><b className="stem flex-none leading-[2.4] text-brand">{g.no}.</b><p className="stem min-w-0 flex-1 leading-[2.4]">
                 {g.parts.map((p, i) => {
                   if ('t' in p) return <span key={i}>{p.t}</span>;
                   const k = gi + '-' + i, shown = !hide || open[k];
@@ -37,7 +37,7 @@ export function Recite({ unit, onBack, onExam }: { unit: string; onBack: () => v
                     </button>
                   );
                 })}
-              </p>
+              </p></div>
             </div>
           );
         })}

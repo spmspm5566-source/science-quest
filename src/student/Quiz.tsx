@@ -192,7 +192,7 @@ function ClozeSheet({ groups, ans, set }: { groups: ClozeGroup[]; ans: Record<st
     return (
       <div key={g.sid}>
         {showHead && <h3 className="mb-2 mt-4 font-bold text-brand first:mt-0">{g.head}</h3>}
-        <p className="stem mb-3 leading-[2.6]">
+        <div className="mb-3 flex gap-1.5"><b className="stem flex-none leading-[2.6] text-slate-500">{g.no}.</b><p className="stem min-w-0 flex-1 leading-[2.6]">
           {g.parts.map((p, i) => {
             if ('t' in p) return <span key={i}>{p.t}</span>;
             if ('a' in p) return <span key={i} className="mx-0.5 text-slate-500 underline decoration-slate-300 underline-offset-4">{p.a}</span>;
@@ -207,7 +207,7 @@ function ClozeSheet({ groups, ans, set }: { groups: ClozeGroup[]; ans: Record<st
               </span>
             );
           })}
-        </p>
+        </p></div>
       </div>
     );
   })}</>;
