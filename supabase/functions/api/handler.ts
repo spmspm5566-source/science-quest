@@ -5,10 +5,10 @@ import * as S from './student.ts';
 import * as T from './teacher.ts';
 
 /** 校外測試須知（老師 2026-12-16）：改內容要換版本，已同意的人不用重新同意（版本記在 guest_testers） */
-export const GUEST_NOTICE_VERSION = '2026-12-16';
+export const GUEST_NOTICE_VERSION = '2026-12-16b';   // b：開放出版社題庫（老師 2026-12-16）；版本不同要重新同意
 export const GUEST_NOTICE = [
-  '這是「自然科差異化闖關」的測試版本，只供教學研究與功能測試，不涉及任何商業行為，也不對外公開。',
-  '測試帳號只會看到國中教育會考、基測的公開試題，以及老師自編、AI 生成的題目；不包含出版社題庫與課本圖片。',
+  '這是「自然科差異化闖關」的測試版本，只開放給受邀的老師做教學研究與功能測試，不涉及任何商業行為，也不對外公開。',
+  '題目包含出版社題庫與課本圖片，著作權屬原出版社，只能用於這次測試；請勿讓學生使用，也不要另外抄錄、印製或轉作他用。',
   '系統畫面與題目內容請勿截圖、錄影、轉傳或公開；畫面上的浮水印會標示您的帳號。',
   '您的作答紀錄只用來改進系統，測試結束後老師會移除您的帳號與綁定。',
   '有任何問題請聯絡邀請您測試的老師。',
@@ -72,7 +72,7 @@ export async function handle(ctx: Ctx, email: string, call: Call): Promise<{ ok:
     const a = call.args || {};
     let data: unknown;
     // 校外測試帳號：第一次登入要先同意測試須知，同意前什麼都不能做
-    if (req.guest && !req.guestRow!.agreed_at) {
+    if (req.guest && (!req.guestRow!.agreed_at || req.guestRow!.notice_version !== GUEST_NOTICE_VERSION)) {   // 須知改版要重新同意
       if (call.action === 'guestAgree') {
         if (a.notice !== GUEST_NOTICE_VERSION) fail('測試須知已更新，請重新整理後再同意');
         await req.db.update('guest_testers', { email: real }, { agreed_at: req.iso, notice_version: GUEST_NOTICE_VERSION });

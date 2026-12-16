@@ -84,7 +84,8 @@ export async function bankFor(db: Db, cfg: Cfg, now: number, guest = false) {
   const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] !== '否', expMin: num(cfg, '實驗關最少題數') };
   const key = JSON.stringify(bc) + (guest ? '|guest' : '');
   if (!bankCache.prepared[key]) {
-    const raw = guest ? bankCache.data.raw.filter(guestOK) : bankCache.data.raw;
+    // 2026-12-16 老師決定：校外測試只開放給認識的老師、不對學生公開，題庫全部開放（含出版社題庫）；guestOK 留著備用
+    const raw = bankCache.data.raw;
     const bank = expandReviews(prepareBank(raw, bc), bankCache.data.reviews);
     bankCache.prepared[key] = { bank, byId: Object.fromEntries(bank.map(q => [q.id, q])) };
   }

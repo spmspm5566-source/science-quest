@@ -79,7 +79,7 @@ function Guests() {
   const run = async (p: Promise<unknown>, msg: string) => { try { await p; toast(msg); g.reload(); return true; } catch (e) { toast(errMsg(e)); return false; } };
   return (
     <Card title="校外測試帳號">
-      <Muted className="mb-2">請校外的人幫忙測試：把他的 Google 帳號（例如 gmail）加進來，他就能用自己的帳號登入：第一次要先同意「校外測試須知」（測試版本、不涉及商業或公開使用、不截圖轉傳），畫面會有他帳號的浮水印；只看得到會考、基測公開試題和自編、AI 題目（不含出版社題庫與課本圖片）；只能選測試班（399）的座號，申請後一樣要在「本節課」確認。測完按「移除」，他就不能再登入，綁定的座號也會一起解除。只有系統管理者可以加入、移除。</Muted>
+      <Muted className="mb-2">請校外的人幫忙測試：把他的 Google 帳號（例如 gmail）加進來，他就能用自己的帳號登入：第一次要先同意「校外測試須知」（測試版本、不涉及商業或公開使用、不截圖轉傳），畫面會有他帳號的浮水印；題目和本校一樣全部開放（含出版社題庫，須知裡請他不要讓學生使用、不要抄錄轉用）；只能選測試班（399）的座號，申請後一樣要在「本節課」確認。測完按「移除」，他就不能再登入，綁定的座號也會一起解除。只有系統管理者可以加入、移除。</Muted>
       {g.error ? <ErrorBox error={g.error} /> : !g.data ? <Loading /> : (
         <div className="mb-3">
           {!g.data.length && <Muted>目前沒有校外測試帳號。</Muted>}

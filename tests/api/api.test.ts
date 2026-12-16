@@ -284,11 +284,11 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     await ok(G, 'setGroup', { group: '1', role: '組員' });
     const gi = await ok(G, 'init');
     expect(gi.me.student.cls).toBe('399');
-    // 只出會考、基測、自編、AI 出題，不出出版社題庫
+    // 2026-12-16 起題庫全部開放（含出版社題庫），和本校學生一樣
     const st = gi.units.flatMap((u: any) => u.stages.filter((x: any) => x.status === '可作答').map((x: any) => [u.unit, x.stage]));
     expect(st.length).toBeGreaterThan(0);
     const gp = await ok(G, 'start', { unit: st[0][0], stage: st[0][1] });
-    gp.items.forEach((it: any) => expect(['會考', '基測', '自編', 'AI出題']).toContain(bank[it.qid.split('~').pop()].sourceType));
+    expect(gp.items.length).toBeGreaterThan(0);
     expect((await ok(T, 'guests')).map((x: any) => x.email)).toEqual([G]);
     await ok(T, 'removeGuest', { email: G });
     expect(await err(G, 'init')).toMatch(/不是學校帳號/);
