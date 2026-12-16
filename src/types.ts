@@ -23,7 +23,7 @@ export interface InitData {
   coopTodo?: { unit: string; name: string; stage: string; n: number }[];
 }
 export interface PaperItem {
-  qid: string; form: 'single' | 'numeric' | 'word_bank' | 'short'; stem: string; src: string; stemImgs: string[]; groupText: string; groupImgs: string[];
+  qid: string; form: 'single' | 'numeric' | 'word_bank' | 'short' | 'cloze'; stem: string; src: string; stemImgs: string[]; groupText: string; groupImgs: string[];
   options: { text: string; imgs: string[] }[]; chips?: string[]; segs?: string[];
 }
 export interface RevealInfo { hint?: boolean; answer?: string; detail?: string; concept: string; figs: string[]; from?: string }
@@ -31,7 +31,11 @@ export interface Paper {
   attemptId: string; unit: string; unitName: string; stage: string; attemptNo: number; kind: string; practice: boolean;
   canReveal: boolean; canHint: boolean; revealed: Record<string, RevealInfo>; eighth: boolean; failsBefore: number;
   items: PaperItem[]; images: Record<string, string>; passScore: number;
+  /** L0 背誦：依句子分組，{ qid }＝要填的格子、{ a }＝沒抽到、直接顯示的答案 */
+  cloze?: ClozeGroup[];
 }
+export interface ClozeGroup { head: string; sid: string; parts: ({ t: string } | { qid: string } | { a: string })[] }
+export interface ReciteData { unit: string; unitName: string; blanks: number; perPaper: number; pass: number; sheet: { head: string; parts: ({ t: string } | { a: string })[] }[] }
 export interface Mis { code: string; name: string; idea: string; correct: string }
 export interface SubmitResult {
   unit: string; stage: string; attemptNo: number; score: number; correct: number; total: number; pass: number; passed: boolean;

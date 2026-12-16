@@ -5,10 +5,14 @@
 export const STAGES = ['L1', 'L2', 'L3', 'L4', 'L5'] as const;
 /** 大單元複習 3 關（2026-12-13 老師決定）：觀念總整理、跨節混合、整合題組 */
 export const REVIEW_STAGES = ['R1', 'R2', 'R3'] as const;
-export const ALL_STAGES = [...STAGES, ...REVIEW_STAGES] as const;
+/** L0 背誦（2026-12-16 老師決定）：上單元前先背學習單填充，再考部分格子；成績另成一筆平時成績、不算能力光譜 */
+export const RECITE = 'L0' as const;
+/** 初學單元的關卡順序（L0 背誦有題目才出現） */
+export const LESSON_STAGES = [RECITE, ...STAGES] as const;
+export const ALL_STAGES = [RECITE, ...STAGES, ...REVIEW_STAGES] as const;
 export type Stage = (typeof ALL_STAGES)[number];
 export const STAGE_NAMES: Record<Stage, string> = {
-  L1: '基礎概念', L2: '概念理解', L3: '知識應用', L4: '實驗與數據', L5: '綜合探究',
+  L0: '背誦', L1: '基礎概念', L2: '概念理解', L3: '知識應用', L4: '實驗與數據', L5: '綜合探究',
   R1: '觀念總整理', R2: '跨節混合', R3: '整合題組',
 };
 /** 初學單元的關卡 → 大單元複習的哪一關（L5 留給 R3 整合題組以後再決定） */
@@ -25,7 +29,7 @@ export interface ReviewUnit { code: string; members: string[] }
 export const LEGACY_STAGE: Record<string, Stage> = { '記憶': 'L1', '了解': 'L2', '應用': 'L3', '實驗': 'L4', '高層次': 'L5' };
 export const EXP_STAGE: Stage = 'L4';
 
-export type Form = 'single' | 'numeric' | 'word_bank' | 'short';
+export type Form = 'single' | 'numeric' | 'word_bank' | 'short' | 'cloze';
 export const LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export interface QOption { text: string; images: string[]; misconception: string }
@@ -43,7 +47,7 @@ export interface Question {
   groupText: string;
   groupImages: string[];
   options: QOption[];        // 單選題選項；詞庫題＝指定干擾詞
-  answer: string;            // 單選＝A～D；數字＝數值；詞庫／簡答＝各格用「；」分隔
+  answer: string;            // 單選＝A～D；數字＝數值；詞庫／簡答＝各格用「；」分隔；背誦格＝可接受的寫法用 | 分隔
   tolerance: number;
   explanation: string;
   explanationImages: string[];

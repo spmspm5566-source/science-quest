@@ -7,3 +7,4 @@ export * from './templates.ts';
 export * from './papers.ts';
 export * from './grading.ts';
 export * from './spectrum.ts';
+export * from './cloze.ts';

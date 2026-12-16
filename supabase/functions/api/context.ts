@@ -2,7 +2,7 @@
 import type { Db, Row } from '../_shared/db.ts';
 import {
   type BankConfig, type Question, type ReviewUnit, type Stage, type Status, type Template, type Scene, type UnitKind,
-  REVIEW_STAGES, STAGES, ST, expandReviews, prepareBank, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
+  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, prepareBank, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
 } from '../_shared/core/index.ts';
 
 export class UserError extends Error {}
@@ -90,7 +90,7 @@ export const SUMMER_TAG = '#summer';
 export const SUMMER_SELF = '暑期自學';
 export const ROLES = ['組長', '準組長', '助教', '組員'];
 export const ELITE_ONLY = '僅菁英班';
-export const PRE_STAGES: Stage[] = ['L1', 'L2'];   // 課前自學（單元還沒上完）在家只能做這兩關
+export const PRE_STAGES: Stage[] = ['L0', 'L1', 'L2'];   // 課前自學（單元還沒上完）在家只能做背誦和前兩關
 
 export const clsKey = (v: unknown) => String(v ?? '').trim();
 export const seatKey = (v: unknown) => { const s = String(v ?? '').trim(); const n = Number(s); return s === '' || isNaN(n) ? s : String(n); };
@@ -182,7 +182,7 @@ export class Req {
   }
   /** 有題目的關卡（不管開放與否） */
   allStagesOf(unit: string): Stage[] {
-    const list: readonly Stage[] = this.isReview(unit) ? REVIEW_STAGES : STAGES;
+    const list: readonly Stage[] = this.isReview(unit) ? REVIEW_STAGES : LESSON_STAGES;
     return (this.memo['all:' + unit] ||= list.filter(s => pool(this.bank.bank, unit, s).length));
   }
   unitKind(unit: string): UnitKind { return this.bank.units.find(u => u.code === unit)?.kind || 'lesson'; }

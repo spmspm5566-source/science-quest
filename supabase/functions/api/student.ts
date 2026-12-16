@@ -2,8 +2,8 @@
 import { DuplicateError, type Row } from '../_shared/db.ts';
 import {
   type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
-  CAN_START, GRADE_SCENES, LETTERS, ST, STAGE_NAMES, WB_RE, autoOK, avg, commonPaper, gradeOne, isPractice, nextStatus,
-  optionPerm, prepPaper, retakePaper, reviewPaper, shuffle, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
+  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeGroups, clozePaper, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
+  optionPerm, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, shuffle, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
 } from '../_shared/core/index.ts';
 import {
   type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, keyWindows, num,
@@ -49,8 +49,10 @@ export function wrongOf(req: Req, h: History, unit: string, stage: Stage) {
 export function countedOf(req: Req, h: History, unit: string, stage: string) {
   const all = h.of(unit, stage).filter(a => !isPractice(a.kind));
   const xs = all.filter(a => GRADE_SCENES.includes(a.scene));
-  return stageGrade(xs.length ? xs : all.filter(a => a.scene === SCENE.ELITE), req.passScore(unit, stage));
+  return gradeOf(stage)(xs.length ? xs : all.filter(a => a.scene === SCENE.ELITE), req.passScore(unit, stage));
 }
+/** L0 背誦用自己的採計規則（補考及格最高 70），其他關用 stageGrade */
+export const gradeOf = (stage: string) => (stage === RECITE ? reciteGrade : stageGrade);
 
 // ---------- 身分 ----------
 export interface Me { email: string; isTeacher: boolean; teacherName: string; impersonating: boolean; student: Stu | null }
@@ -81,6 +83,7 @@ function answerText(q: Question, perm: number[]) {
   if (q.form === 'numeric') return q.answer;
   if (q.form === 'word_bank') return (q.wordAnswers || []).join('；');
   if (q.form === 'short') return q.answer;
+  if (q.form === 'cloze') return q.answer.split('|')[0];
   return LETTERS[perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer.trim()))] || q.answer;
 }
 async function revealInfo(req: Req, q: Question, perm: number[]) {
@@ -92,7 +95,9 @@ async function hintInfo(req: Req, q: Question) {
 /** 大單元複習的題目出自哪一節（答錯時提示「回 7-2 看觀念」） */
 const fromOf = (req: Req, q: Question) => (q.origUnit ? req.unitName(q.origUnit) : '');
 /** 第 1 次與練習可以看答案；重新作答只能看提示 */
-const canSeeAnswer = (act: Active) => act.attempt_no === 1 || isPractice(act.kind);
+const canSeeAnswer = (act: Active) => act.stage !== RECITE && (act.attempt_no === 1 || isPractice(act.kind));
+/** 背誦考試不能看答案，也沒有提示 */
+const canHintOf = (act: Active) => act.stage !== RECITE && !canSeeAnswer(act);
 
 async function paperView(req: Req, act: Active, stu: Stu | null, h?: History) {
   const bank = bankWith(req, act);
@@ -112,9 +117,10 @@ async function paperView(req: Req, act: Active, stu: Stu | null, h?: History) {
   const revealed: Record<string, unknown> = {};
   for (const id of act.revealed as string[]) revealed[id] = show ? await revealInfo(req, bank[id], perms[id] || []) : await hintInfo(req, bank[id]);
   const practice = isPractice(act.kind);
+  const cloze = act.stage === RECITE ? clozeGroups(act.question_ids, bank, pool(req.bank.bank, act.unit, RECITE)) : undefined;
   return {
     attemptId: act.id, unit: act.unit, unitName: act.unit === REVIEW_UNIT ? REVIEW_UNIT : req.unitName(act.unit), stage: act.stage,
-    attemptNo: act.attempt_no, kind: act.kind as Kind, practice, canReveal: show, canHint: !show, revealed,
+    attemptNo: act.attempt_no, kind: act.kind as Kind, practice, canReveal: show, canHint: canHintOf(act), revealed, cloze,
     eighth: stu?.scene === SCENE.EIGHTH,
     failsBefore: practice || !h ? 0 : h.of(act.unit, act.stage).filter(a => !isPractice(a.kind) && !a.passed).length,
     items, images: await req.ctx.images(imgNames), passScore: req.passScore(act.unit, act.stage),
@@ -182,7 +188,7 @@ export async function init(req: Req, me: Me, real: string) {
       kind: req.unitKind(u), members: req.reviewMembers(u).map(m => req.unitName(m)),
       stages: req.stagesOf(u).map(st => {
         const mine = h.of(u, st), act = active.find(a => a.unit === u && a.stage === st);
-        const wi = sm[st] === ST.PASS ? wrongOf(req, h, u, st) : [];
+        const wi = sm[st] === ST.PASS && st !== RECITE ? wrongOf(req, h, u, st) : [];
         return {
           stage: st, status: sm[st], pass: req.passScore(u, st), attempts: mine.length, practices: mine.filter(a => isPractice(a.kind)).length,
           wrongCount: wi.length, wrongExam: wi.filter(x => x.key === 'EXAM').length, wrongReview: wi.filter(x => x.key === 'REVIEW').length,
@@ -190,7 +196,7 @@ export async function init(req: Req, me: Me, real: string) {
           best: mine.length ? Math.max(...mine.map(a => a.score)) : null, avg: avg(mine.map(a => a.score)),
           counted: countedOf(req, h, u, st),
           coopBy: sm[st] === ST.COOP ? coopers(u, st) : [],
-          homeBlocked: !!req.homeBlock(s, u, st), prep: req.prepOn(s, u, st),
+          homeBlocked: !!req.homeBlock(s, u, st), prep: st !== RECITE && req.prepOn(s, u, st),
         };
       }),
     };
@@ -308,6 +314,7 @@ export async function start(req: Req, me: Me, a: Row) {
   if (hb) fail(hb);
   const n = req.perPaper(unit, stage);
   const mine = h.of(unit, stage);
+  if (stage === RECITE) return startRecite(req, s, unit, n, h);
   if (req.prepOn(s, unit, stage)) {
     // 練習中：不用共同卷的題目（保留給正式挑戰），不看關卡是否解鎖
     const keep = await commonIds(req, unit, stage, n, '系統（練習期）');
@@ -334,6 +341,29 @@ export async function start(req: Req, me: Me, a: Row) {
     act = newActive(req, s.key, unit, stage, no, practice ? 'practice' : no === 1 ? 'A' : 'personal', shuffle(ids));
   }
   return paperView(req, await saveActive(req, act), s, h);
+}
+
+/** L0 背誦：每次隨機抽 n 格（上次錯的先放）；第一關，不用共同卷、不分練習期 */
+async function startRecite(req: Req, s: Stu, unit: string, n: number, h: History) {
+  await req.progressOf([s.key]);
+  const status = req.statusMap(s.key, unit)[RECITE]!;
+  const practice = status === ST.PASS;
+  if (!practice && !CAN_START.includes(status)) fail('背誦目前是「' + status + '」，還不能作答');
+  const mine = h.of(unit, RECITE), no = mine.length + 1;
+  const last = mine[mine.length - 1];
+  const wrongLast = last ? h.dets.filter(d => d.attemptId === last.id && !d.correct).map(d => d.questionId) : [];
+  const ids = clozePaper(pool(req.bank.bank, unit, RECITE), n, wrongLast);
+  if (!ids.length) fail('這個單元還沒有背誦內容');
+  return paperView(req, await saveActive(req, newActive(req, s.key, unit, RECITE, no, practice ? 'practice' : 'personal', ids)), s, h);
+}
+
+/** 背誦內容（整份學習單，答案標出來）：單元有 L0 就可以看 */
+export async function recite(req: Req, me: Me, a: Row) {
+  requireStudent(me, true);
+  const unit = String(a.unit);
+  const qs = pool(req.bank.bank, unit, RECITE);
+  if (!qs.length || !req.stagesOf(unit).includes(RECITE)) fail('這個單元沒有背誦內容');
+  return { unit, unitName: req.unitName(unit), blanks: qs.length, perPaper: req.perPaper(unit, RECITE), pass: req.passScore(unit, RECITE), sheet: reciteSheet(qs) };
 }
 
 /** 綜合複習：自選單元、階段（或全部）、題數 5～50，只出已過關階段 */
@@ -383,6 +413,8 @@ const MSG: Record<string, string> = {
   wrong: '錯題加強完成！錯題要「答對原題」又「答對一題同觀念的類題」才會移除；還沒移除的，可以再按「錯題加強」。',
   prep: '練習完成！現在是「練習中」：這次不計分、不影響過關。可以一直練習，老師切換成「挑戰中」後才開始正式計分（正式第 1 次會用全班共同卷）。',
   review: '綜合複習完成！答錯的題目會列入各單元的「錯題加強」。',
+  recitePass: '背誦及格！下一關已經解鎖。',
+  reciteRetry: '還沒及格：先看下面寫錯的格子，再回「背誦內容」背熟，然後補考（會換一批格子，這次錯的會優先出）。補考及格最高採計 70 分。',
 };
 const MODE: Record<string, 'solo' | 'helped'> = { '獨立完成': 'solo', '被協助': 'helped', solo: 'solo', helped: 'helped' };
 
@@ -423,13 +455,13 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
     if (ok) correct++;
     items.push({
       attempt_id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, unit: q.unit || unit, stage: q.stage || stage, question_id: id,
-      concept: q.concept, given: g.given, correct_answer: q.form === 'word_bank' ? (q.wordAnswers || []).join('；') : q.answer,
+      concept: q.concept, given: g.given, correct_answer: q.form === 'word_bank' ? (q.wordAnswers || []).join('；') : q.form === 'cloze' ? q.answer.split('|')[0] : q.answer,
       is_correct: ok, peeked: isRev, misconception: g.misconception,
     });
     if (!ok) {
       const m = g.misconception ? req.bank.mis[g.misconception] : null;
       wrong.push({
-        qid: id, stem: q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
+        qid: id, stem: q.form === 'cloze' ? clozeStem(q) : q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
         yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
         rightAnswer: g.rightText, concept: req.conceptName(q.concept), from: fromOf(req, q),
         misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,
@@ -443,7 +475,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const priorFails = h.of(unit, stage).filter(x => !isPractice(x.kind) && !x.passed).length;
   await req.progressOf([s.key]);
   const current = rev ? undefined : req.statusMap(s.key, unit)[stage as Stage];
-  const next = nextStatus({ kind, passed, mode, priorFails, eighth: s.scene === SCENE.EIGHTH, current }) as Status | '';
+  const next = nextStatus({ kind, passed, mode, priorFails, eighth: s.scene === SCENE.EIGHTH, current, stage }) as Status | '';
   const attempt = {
     id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, roster_id: s.rosterId, name: s.name, group_no: s.group, seat: s.seat,
     unit, stage, attempt_no: no, kind, total, correct, revealed: revealed.length, score, passed, mode, helper: mode === 'helped' ? helper : '',
@@ -454,7 +486,8 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   if (!rev && !prep && next) await req.setStatus(s.key, unit, stage, next);
   const countable = !(practice || rev || !GRADE_SCENES.includes(s.scene));
   if (countable) h.atts.push({ ...toAttempt({ ...attempt, at: req.iso }) });
-  const message = practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry) : MSG[next];
+  const message = stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry)
+    : practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry) : MSG[next];
   return {
     unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong,
     counted: countable ? countedOf(req, h, unit, stage) : null,
@@ -480,6 +513,7 @@ export async function recordsOf(req: Req, s: Pick<Stu, 'key' | 'cls'>) {
   const conc: Record<string, { code: string; name: string; total: number; wrong: number }> = {};
   h.dets.forEach(d => {
     if (d.misconception) misCount[d.misconception] = (misCount[d.misconception] || 0) + 1;
+    if (!d.concept) return;   // 背誦格沒有觀念
     const c = (conc[d.concept] ||= { code: d.concept, name: req.conceptName(d.concept), total: 0, wrong: 0 });
     c.total++; if (!d.correct) c.wrong++;
   });

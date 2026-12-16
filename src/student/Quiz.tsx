@@ -1,7 +1,7 @@
 // 作答頁（單選、數值、詞庫填空、看答案／看提示）與交卷結果（詳解、迷思概念）
 import { useEffect, useState } from 'react';
 import { call } from '../api.ts';
-import type { Paper, PaperItem, RevealInfo, SubmitResult } from '../types.ts';
+import type { ClozeGroup, Paper, PaperItem, RevealInfo, SubmitResult } from '../types.ts';
 import { Btn, Card, Figs, Imgs, Input, Modal, Muted, cx, errMsg, stageName, useUi, Rich } from '../ui.tsx';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -44,7 +44,7 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
   };
   const tryFinish = async () => {
     const left = total - done;
-    if (left && !(await ask(`還有 ${left} 題沒作答，沒作答的算答錯。確定要交卷嗎？`, '交卷'))) return;
+    if (left && !(await ask(`還有 ${left} ${paper.cloze ? '格' : '題'}沒作答，沒作答的算答錯。確定要交卷嗎？`, '交卷'))) return;
     if (paper.practice) { if (left || (await ask('確定要交卷嗎？', '交卷'))) submit(); }
     else setSubmitOpen(true);
   };
@@ -56,16 +56,17 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
           <b className="text-lg">{paper.unitName}・{stageName(paper.stage)}</b>
           <span className="text-muted">{paper.practice ? KIND_LABEL[paper.kind] || '練習' : `第 ${paper.attemptNo} 次作答${paper.kind === 'A' ? '（全班共同卷）' : ''}`}</span>
         </div>
-        {paper.practice ? <Muted className="mt-1">{KIND_NOTE[paper.kind]}</Muted>
+        {paper.cloze ? <Muted className="mt-1">背誦考試：共 {total} 格，每格 {total ? Math.round(100 / total) : 0} 分，錯一格扣 {total ? Math.round(100 / total) : 0} 分；{paper.passScore} 分及格。{paper.practice ? '已經及格了，這次是練習、不改成績。' : paper.attemptNo > 1 ? '這次是補考：及格最高採計 ' + paper.passScore + ' 分。' : '沒及格要補考，補考及格最高採計 ' + paper.passScore + ' 分。'}灰色字是已經給你的答案，只要填空格。</Muted>
+          : paper.practice ? <Muted className="mt-1">{KIND_NOTE[paper.kind]}</Muted>
           : <Muted className="mt-1">及格 {paper.passScore} 分。{paper.canReveal ? '第 1 次作答可以看答案，但看過答案的題目不計分。' : '重新作答只能看提示（看過提示的題目不計分）。'}
             {paper.failsBefore > 0 && !paper.eighth && ' 這一關已經有沒過的紀錄，這次再沒過就要先進行小組共學。'}</Muted>}
       </Card>
-      <Card>
+      {paper.cloze ? <Card><ClozeSheet groups={paper.cloze} ans={ans} set={set} /></Card> : <Card>
         {paper.items.map((it, i) => (
           <Item key={it.qid} no={i + 1} it={it} images={paper.images} value={ans[it.qid]} onChange={v => set(it.qid, v)}
             revealed={revealed[it.qid]} canReveal={paper.canReveal} canHint={paper.canHint} onReveal={() => reveal(it)} />
         ))}
-      </Card>
+      </Card>}
 
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 pt-3 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
@@ -183,6 +184,35 @@ function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onCh
   </>;
 }
 
+/** 背誦考試：照學習單句子呈現，抽到的格子是輸入框，其他格子直接顯示答案（灰色） */
+function ClozeSheet({ groups, ans, set }: { groups: ClozeGroup[]; ans: Record<string, unknown>; set: (qid: string, v: unknown) => void }) {
+  let head = '', no = 0;
+  return <>{groups.map(g => {
+    const showHead = g.head !== head; head = g.head;
+    return (
+      <div key={g.sid}>
+        {showHead && <h3 className="mb-2 mt-4 font-bold text-brand first:mt-0">{g.head}</h3>}
+        <p className="stem mb-3 leading-[2.6]">
+          {g.parts.map((p, i) => {
+            if ('t' in p) return <span key={i}>{p.t}</span>;
+            if ('a' in p) return <span key={i} className="mx-0.5 text-slate-500 underline decoration-slate-300 underline-offset-4">{p.a}</span>;
+            no++;
+            const v = String(ans[p.qid] ?? '');
+            return (
+              <span key={i} className="mx-1 inline-flex items-baseline gap-0.5 whitespace-nowrap">
+                <span className="text-xs font-bold text-brand">{no}</span>
+                <input value={v} onChange={e => set(p.qid, e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false}
+                  style={{ width: Math.max(3.5, [...v].length + 1.5) + 'em' }}
+                  className="rounded-md border-b-[3px] border-st-ready bg-blue-50 px-1.5 py-0.5 text-center font-bold text-brand outline-none focus:outline focus:outline-[3px] focus:outline-amber-400" />
+              </span>
+            );
+          })}
+        </p>
+      </div>
+    );
+  })}</>;
+}
+
 function RevealBox({ r }: { r: RevealInfo }) {
   return (
     <div className="rounded-xl bg-amber-50 px-3 py-2.5 leading-relaxed">
@@ -195,20 +225,21 @@ function RevealBox({ r }: { r: RevealInfo }) {
 
 export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => void; onAgain: () => void }) {
   const again = r.kind !== 'review' && (r.practice || r.status === '可再作答' || r.status === '待獨立作答');
+  const w = r.stage === 'L0' ? '格' : '題';
   return <>
     <Card>
       <div className="text-muted">{r.unit === '綜合複習' ? '綜合複習' : stageName(r.stage)}・{r.practice ? KIND_LABEL[r.kind] || '練習' : `第 ${r.attemptNo} 次作答`}</div>
       <div className={cx('text-6xl font-extrabold', r.passed ? 'text-st-pass' : 'text-bad')}>{r.score}<span className="text-2xl"> 分</span></div>
-      <div className="text-muted">答對 {r.correct} / {r.total} 題・及格 {r.pass} 分{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
+      <div className="text-muted">答對 {r.correct} / {r.total} {w}・及格 {r.pass} 分{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
       {r.counted && <p className="mt-1">這一關採計 <b>{r.counted.score}</b> 分{r.counted.passed ? '' : '（暫定）'}{r.counted.rule ? <span className="text-sm text-muted">（{r.counted.rule}）</span> : null}</p>}
       <p className="mt-3 rounded-xl bg-slate-50 p-3 leading-relaxed">{r.message}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Btn onClick={onBack}>回闖關地圖</Btn>
-        {again && <Btn kind="ghost" onClick={onAgain}>{r.practice ? '再練一次' : '再作答一次'}</Btn>}
+        {again && <Btn kind="ghost" onClick={onAgain}>{r.practice ? '再練一次' : r.stage === 'L0' ? '補考' : '再作答一次'}</Btn>}
       </div>
     </Card>
     {r.wrong.length > 0 && (
-      <Card title={`需要再想一想的題目（${r.wrong.length} 題）`}>
+      <Card title={r.stage === 'L0' ? `寫錯或沒寫的格子（${r.wrong.length} 格），補考前回「背誦內容」再背一次` : `需要再想一想的題目（${r.wrong.length} 題）`}>
         {r.wrong.map(w => (
           <div key={w.qid} className="my-3 rounded-r-xl border-l-4 border-bad bg-red-50/40 px-3 py-2 leading-relaxed">
             {w.groupText && <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]"><Rich text={w.groupText} /></div>}

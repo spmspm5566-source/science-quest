@@ -30,7 +30,7 @@ async function meOf(req: Req, real: string, teacher: Row | null, as?: string): P
 }
 
 const STUDENT: Record<string, (req: Req, me: S.Me, a: Row) => Promise<unknown>> = {
-  setGroup: S.setGroup, start: S.start, review: S.review, reveal: S.reveal, submit: S.submit,
+  setGroup: S.setGroup, start: S.start, recite: S.recite, review: S.review, reveal: S.reveal, submit: S.submit,
   records: (req, me) => S.records(req, me), group: (req, me) => S.group(req, me), coopDone: S.coopDone,
   liveCheck: (req, me) => T.liveCheck(req, me), liveStart: (req, me) => T.liveStart(req, me), liveSubmit: T.liveSubmit,
 };

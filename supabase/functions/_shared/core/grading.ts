@@ -1,6 +1,7 @@
 // 計分、過關狀態、採計分數、平時成績（舊版 gradeSubmit_、statusMap_、stageGrade_、unitGrade_）
 import type { Attempt, Kind, Question, Stage, Status } from './types.ts';
-import { LETTERS, ST, STAGE_NAMES, STAGES, isPractice } from './types.ts';
+import { LETTERS, RECITE, ST, STAGE_NAMES, STAGES, isPractice } from './types.ts';
+import { clozeAnswers, clozeCorrect } from './cloze.ts';
 
 // ---------- 關卡狀態 ----------
 /** 各關狀態：有進度紀錄用紀錄，否則第一關或前一關已過關＝可作答，其餘未解鎖 */
@@ -19,12 +20,13 @@ export const CAN_START: Status[] = [ST.READY, ST.RETRY, ST.SOLO];
  * 交卷後的狀態。第一次沒過→可再作答（自己看詳解再作答）；之後再沒過→待共學；
  * 第八節不共學，沒過一律可再作答；及格但被協助→待獨立作答。
  */
-export function nextStatus(o: { kind: Kind; passed: boolean; mode: 'solo' | 'helped' | 'practice'; priorFails: number; eighth: boolean; current?: Status }): Status | '' {
+export function nextStatus(o: { kind: Kind; passed: boolean; mode: 'solo' | 'helped' | 'practice'; priorFails: number; eighth: boolean; current?: Status; stage?: string }): Status | '' {
   if (o.kind === 'review') return '';
   if (o.kind === 'prep') return o.current ?? '';
   if (isPractice(o.kind)) return ST.PASS;
   if (o.passed) return o.mode === 'solo' ? ST.PASS : ST.SOLO;
-  return o.priorFails === 0 || o.eighth ? ST.RETRY : ST.COOP;
+  // L0 背誦不共學：沒過就補考（老師 2026-12-16）
+  return o.priorFails === 0 || o.eighth || o.stage === RECITE ? ST.RETRY : ST.COOP;
 }
 
 // ---------- 單題計分 ----------
@@ -44,6 +46,10 @@ export function gradeOne(q: Question, raw: unknown, perm: number[] = []): Graded
     const given = arr.some(Boolean) ? arr.join('；') : '';
     const ok = want.length > 0 && want.every((w, i) => arr[i] === w);
     return { correct: ok, given, givenText: given || '（未作答）', rightText: want.join('；'), misconception: '' };
+  }
+  if (q.form === 'cloze') {
+    const given = raw == null ? '' : String(raw).trim();
+    return { correct: clozeCorrect(q, given), given, givenText: given || '（未作答）', rightText: clozeAnswers(q).join(' 或 '), misconception: '' };
   }
   if (q.form === 'short') {
     // 簡答題不自動計分（目前只用在老師講解）；完全相同才算對

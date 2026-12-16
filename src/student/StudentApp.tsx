@@ -8,8 +8,9 @@ import { Quiz, Result } from './Quiz.tsx';
 import { Records } from './Records.tsx';
 import { GroupView } from './GroupView.tsx';
 import { LiveWatcher } from './Live.tsx';
+import { Recite } from './Recite.tsx';
 
-type View = 'map' | 'records' | 'group' | 'quiz' | 'result';
+type View = 'map' | 'records' | 'group' | 'quiz' | 'result' | 'recite';
 
 export function StudentApp({ init, reload, shell }: { init: InitData; reload: () => void; shell: (tabs: ReactNode, body: ReactNode) => ReactNode }) {
   const { toast, ask } = useUi();
@@ -17,6 +18,7 @@ export function StudentApp({ init, reload, shell }: { init: InitData; reload: ()
   const [paper, setPaper] = useState<Paper | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reciteUnit, setReciteUnit] = useState('');
   const st = init.me.student!;
 
   const go = async (v: View) => {
@@ -33,7 +35,7 @@ export function StudentApp({ init, reload, shell }: { init: InitData; reload: ()
   const startReview = (units: string[], stage: string, n: number) => open(call<Paper>('review', { units, stage, n }));
 
   const tabs = <>
-    <Tab on={view === 'map' || view === 'quiz' || view === 'result'} onClick={() => go('map')}>闖關地圖</Tab>
+    <Tab on={view === 'map' || view === 'quiz' || view === 'result' || view === 'recite'} onClick={() => go('map')}>闖關地圖</Tab>
     <Tab on={view === 'records'} onClick={() => go('records')}>我的紀錄</Tab>
     {st.gk && <Tab on={view === 'group'} onClick={() => go('group')}>本組</Tab>}
   </>;
@@ -42,9 +44,10 @@ export function StudentApp({ init, reload, shell }: { init: InitData; reload: ()
   if (busy) body = <Loading text="準備題目中…" />;
   else if (view === 'quiz' && paper) body = <Quiz paper={paper} onDone={r => { setResult(r); setPaper(null); setView('result'); window.scrollTo(0, 0); }} onLeave={() => go('map')} />;
   else if (view === 'result' && result) body = <Result r={result} onBack={() => go('map')} onAgain={() => startQuiz(result.unit, result.stage)} />;
+  else if (view === 'recite' && reciteUnit) body = <Recite unit={reciteUnit} onBack={() => go('map')} onExam={() => startQuiz(reciteUnit, 'L0')} />;
   else if (view === 'records') body = <Records />;
   else if (view === 'group') body = <GroupView onChanged={reload} />;
-  else body = <MapView init={init} onStart={startQuiz} onReview={startReview} onCoop={() => go('group')} />;
+  else body = <MapView init={init} onStart={startQuiz} onReview={startReview} onCoop={() => go('group')} onRecite={u => { setReciteUnit(u); setView('recite'); window.scrollTo(0, 0); }} />;
 
   return <>
     {shell(tabs, body)}

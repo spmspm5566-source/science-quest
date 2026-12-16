@@ -1,13 +1,14 @@
 // 闖關地圖：選單元 → 5 關（L1～L5）或大單元複習 3 關（R1～R3）狀態與按鈕；綜合複習；本組待共學提醒
 import { useEffect, useState } from 'react';
-import { REVIEW_STAGES, STAGES } from '../../supabase/functions/_shared/core/types.ts';
+import { LESSON_STAGES, REVIEW_STAGES, STAGES } from '../../supabase/functions/_shared/core/types.ts';
 import type { InitData, StageInfo, UnitInfo } from '../types.ts';
 import { Btn, Card, Chip, Muted, Select, cx, stBg, stageName } from '../ui.tsx';
 
 const UNIT_KEY = 'map-unit';
 
-export function MapView({ init, onStart, onReview, onCoop }: {
+export function MapView({ init, onStart, onReview, onCoop, onRecite }: {
   init: InitData; onStart: (unit: string, stage: string, kind?: string) => void; onReview: (units: string[], stage: string, n: number) => void; onCoop: () => void;
+  onRecite: (unit: string) => void;
 }) {
   const units = init.units || [];
   const firstOpen = units.find(u => u.stages.some(s => s.inProgress || s.status !== '未解鎖' && s.status !== '已過關')) || units[0];
@@ -38,7 +39,7 @@ export function MapView({ init, onStart, onReview, onCoop }: {
       {showAll && <Overview units={units} current={unit} pick={x => { setUnit(x); setShowAll(false); }} />}
     </Card>
 
-    {u && <UnitCard u={u} init={init} onStart={onStart} />}
+    {u && <UnitCard u={u} init={init} onStart={onStart} onRecite={onRecite} />}
 
     <ReviewCard init={init} onReview={onReview} />
   </>;
@@ -52,7 +53,7 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
           className={cx('flex min-h-11 items-center gap-3 rounded-xl px-3 text-left', u.unit === current ? 'bg-brand-soft' : 'hover:bg-slate-50')}>
           <span className="min-w-0 flex-1 truncate">{u.kind === 'review' && '📘 '}{u.name}</span>
           <span className="flex gap-1">
-            {(u.kind === 'review' ? REVIEW_STAGES : STAGES).map(st => { const s = u.stages.find(x => x.stage === st); return <span key={st} title={s ? stageName(st) + '：' + s.status : ''} className={cx('h-3.5 w-3.5 rounded-full', s ? stBg(s.status) : 'bg-transparent')} />; })}
+            {(u.kind === 'review' ? REVIEW_STAGES : LESSON_STAGES).map(st => { const s = u.stages.find(x => x.stage === st); return <span key={st} title={s ? stageName(st) + '：' + s.status : ''} className={cx('h-3.5 w-3.5 rounded-full', s ? stBg(s.status) : 'bg-transparent')} />; })}
           </span>
         </button>
       ))}
@@ -60,7 +61,7 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
   );
 }
 
-function UnitCard({ u, init, onStart }: { u: UnitInfo; init: InitData; onStart: (unit: string, stage: string, kind?: string) => void }) {
+function UnitCard({ u, init, onStart, onRecite }: { u: UnitInfo; init: InitData; onStart: (unit: string, stage: string, kind?: string) => void; onRecite: (unit: string) => void }) {
   if (u.kind === 'review') return (
     <Card title={<>📘 大單元複習：{u.name}</>}>
       <Muted className="mb-3">範圍：{u.members?.join('、')}。闖關順序：觀念總整理（各節的基礎、理解題）→ 跨節混合（各節的應用、實驗題混在一起）{u.stages.some(s => s.stage === 'R3') ? ' → 整合題組（跨節整合題）' : ''}。答錯的題目會告訴你出自哪一節，可以回那一節看觀念。成績另外記成「複習成績」。</Muted>
@@ -71,9 +72,9 @@ function UnitCard({ u, init, onStart }: { u: UnitInfo; init: InitData; onStart: 
   );
   return (
     <Card title={<>{u.name}{u.done === true && <span className="ml-2 text-sm font-normal text-st-pass">✓ 老師已上完</span>}{u.done === false && <span className="ml-2 text-sm font-normal text-muted">（課前自學：在家只能做前兩關）</span>}</>}>
-      <Muted className="mb-3">闖關順序：基礎概念 → 概念理解 → 知識應用 → 實驗與數據 → 綜合探究（有些單元沒有實驗與數據）。每一關達到及格分數並「獨立完成」才算過關；已過關的關卡可以重複練習、錯題加強。</Muted>
+      <Muted className="mb-3">闖關順序：{u.stages.some(s => s.stage === 'L0') && '背誦（先看「背誦內容」背熟，再考填充；成績算平時成績）→ '}基礎概念 → 概念理解 → 知識應用 → 實驗與數據 → 綜合探究（有些單元沒有實驗與數據）。每一關達到及格分數並「獨立完成」才算過關；已過關的關卡可以重複練習、錯題加強。</Muted>
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} />)}
+        {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} onRecite={onRecite} />)}
       </div>
     </Card>
   );
@@ -81,10 +82,18 @@ function UnitCard({ u, init, onStart }: { u: UnitInfo; init: InitData; onStart: 
 
 const KN: Record<string, string> = { practice: '繼續重複練習', wrong: '繼續錯題加強', prep: '繼續練習（不計分）' };
 
-function Tile({ unit, s, eighthSkip, onStart }: { unit: string; s: StageInfo; eighthSkip: boolean; onStart: (unit: string, stage: string, kind?: string) => void }) {
+function Tile({ unit, s, eighthSkip, onStart, onRecite }: { unit: string; s: StageInfo; eighthSkip: boolean; onStart: (unit: string, stage: string, kind?: string) => void; onRecite?: (unit: string) => void }) {
   const go = (kind?: string) => onStart(unit, s.stage, kind);
   let btn: React.ReactNode;
-  if (s.inProgress) btn = <Btn onClick={() => go()}>{KN[s.activeKind] || '繼續作答'}</Btn>;
+  const recite = s.stage === 'L0' && onRecite;
+  if (recite && s.homeBlocked && s.status !== '未解鎖') btn = <Btn disabled>🏠 老師上完這個單元後才能在家寫</Btn>;
+  else if (recite) btn = (
+    <div className="flex flex-col gap-1.5">
+      <Btn kind="ghost" onClick={() => onRecite(unit)}>📖 背誦內容</Btn>
+      <Btn onClick={() => go()}>{s.inProgress ? '繼續背誦考試' : s.status === '已過關' ? '↻ 再考一次（練習）' : s.status === '可作答' ? '開始背誦考試' : '補考'}</Btn>
+    </div>
+  );
+  else if (s.inProgress) btn = <Btn onClick={() => go()}>{KN[s.activeKind] || '繼續作答'}</Btn>;
   else if (s.prep && !(s.homeBlocked && s.status !== '未解鎖')) btn = <Btn onClick={() => go()}>✏️ 練習（不計分）</Btn>;
   else if (s.homeBlocked && s.status !== '未解鎖') btn = <Btn disabled>🏠 老師上完這個單元後才能在家寫</Btn>;
   else if (s.status === '可作答') btn = <Btn onClick={() => go()}>開始作答</Btn>;

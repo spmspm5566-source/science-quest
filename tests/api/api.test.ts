@@ -46,6 +46,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
         const pos = perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer));
         out[id] = right ? pos : (pos + 1) % perm.length;
       } else if (q.form === 'word_bank') out[id] = right ? q.wordAnswers : [];
+      else if (q.form === 'cloze') out[id] = right ? q.answer.split('|')[0] : '錯';
       else out[id] = right ? q.answer : '-99999';
     }
     return out;
@@ -69,7 +70,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
   }, 120_000);
 
   it('匯入：題數、名單、重複匯入不會多出資料', async () => {
-    expect((await db.select('questions')).length).toBe(3565);
+    expect((await db.select('questions')).length).toBe(3613);   // 含 0702 L0 背誦 48 格
     expect((await db.select('roster')).length).toBe(125);
     expect((await db.select('organizations')).length).toBe(1);
   });
@@ -198,6 +199,61 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
       await db.insert('unit_done', [{ org_id: (await db.select('organizations'))[0].id, cls: '303', unit: '0401', done: true }]);
       expect((await ok(s1, 'init')).units.find((x: any) => x.unit === '0401').stages[2].homeBlocked).toBe(false);
     } finally { now = keep; }
+  });
+
+  it('L0 背誦：看背誦內容 → 抽 20 格 → 沒及格補考（錯的優先、不共學）→ 補考及格最高 70 → 下一關解鎖、平時成績另一筆', async () => {
+    const s8 = 's8@' + DOMAIN;
+    await bindAs(s8, '303', '8', '3', '組員');
+    let u = (await ok(s8, 'init')).units.find((x: any) => x.unit === '0702');
+    expect(u.stages.map((x: any) => x.stage)[0]).toBe('L0');
+    expect(u.stages[0].status).toBe('可作答');
+    expect(u.stages[1].status).toBe('未解鎖');   // 背誦過了才開 L1
+    const sheet = await ok(s8, 'recite', { unit: '0702' });
+    expect(sheet.blanks).toBe(48);
+    expect(sheet.perPaper).toBe(20);
+    expect(sheet.pass).toBe(70);
+    expect(sheet.sheet[0].head).toBe('一、晝夜交替');
+
+    const p1 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
+    expect(p1.items.length).toBe(20);
+    expect(p1.canReveal).toBe(false);
+    expect(p1.canHint).toBe(false);
+    const asked = p1.cloze.flatMap((g: any) => g.parts.filter((x: any) => x.qid).map((x: any) => x.qid));
+    expect(asked.sort()).toEqual(p1.items.map((x: any) => x.qid).sort());
+    expect(JSON.stringify(p1.cloze)).not.toMatch(/\{\{/);   // 抽到的格子不送答案
+    // 對 13 格（65 分）→ 沒及格
+    const a1 = await answersFor(p1.attemptId, true);
+    const ids1 = Object.keys(a1);
+    ids1.slice(13).forEach(id => { a1[id] = '錯'; });
+    const r1 = await ok(s8, 'submit', { attemptId: p1.attemptId, answers: a1, mode: '獨立完成' });
+    expect(r1.score).toBe(65);
+    expect(r1.status).toBe('可再作答');
+    expect(r1.counted.score).toBe(65);
+    expect(r1.wrong[0].stem).toMatch(/（　　）/);
+
+    // 補考：上次錯的 7 格都會出（最多一半 10 格）；再沒及格也不用共學
+    const p2 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
+    expect(p2.items.length).toBe(20);
+    ids1.slice(13).forEach(id => expect(p2.items.map((x: any) => x.qid)).toContain(id));
+    const r2 = await ok(s8, 'submit', { attemptId: p2.attemptId, answers: {}, mode: '獨立完成' });
+    expect(r2.status).toBe('可再作答');
+
+    // 再補考 95 分 → 及格，採計最高 70
+    const p3 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
+    const a3 = await answersFor(p3.attemptId, true);
+    a3[Object.keys(a3)[0]] = '';
+    const r3 = await ok(s8, 'submit', { attemptId: p3.attemptId, answers: a3, mode: '獨立完成' });
+    expect(r3.score).toBe(95);
+    expect(r3.status).toBe('已過關');
+    expect(r3.counted.score).toBe(70);
+    u = (await ok(s8, 'init')).units.find((x: any) => x.unit === '0702');
+    expect(u.stages[1].status).toBe('可作答');
+
+    const g = await ok('teacher@' + DOMAIN, 'grades', { view: '原班|303' });
+    expect(g.recites.map((x: any) => x.unit)).toEqual(['0702']);
+    const row = g.rows.find((x: any) => x.seat === '8');
+    expect(row.cscores['0702']).toBe(70);
+    expect(row.cdetail['0702']).toMatch(/補考/);
   });
 
   it('綜合複習、學習紀錄', async () => {

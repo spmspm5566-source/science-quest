@@ -109,6 +109,37 @@ def add_r3(code, questions, unit_stages, concept_codes):
         print(f"{code} R3：引用 {len(mod.PICKS)} 題、AI出題 {len(new) - len(mod.PICKS)} 題（{f.name}）")
 
 
+def add_recite(questions):
+    """L0 背誦（2026-12-16 老師決定）：工具/背誦_*.py 的學習單，每一格一題（form＝cloze）。
+    題幹＝整句（{{答案}} 標出所有格子），答案＝這一格（| 分開可接受的寫法），同題群組＝同一句。"""
+    import importlib.util
+    blank = re.compile(r"\{\{(.+?)\}\}")
+    counts = {}
+    for f in sorted((ROOT / "工具").glob("背誦_*.py")):
+        spec = importlib.util.spec_from_file_location("recite_" + f.stem, f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        n = 0
+        for si, (head, sents) in enumerate(mod.SECTIONS, 1):
+            for ti, sent in enumerate(sents, 1):
+                sid = f"{mod.UNIT}-B{si}{ti:02d}"
+                answers = blank.findall(sent)
+                if not answers:
+                    raise ValueError(f"{f.name} 這句沒有格子：{sent}")
+                for k, ans in enumerate(answers, 1):
+                    n += 1
+                    questions.append({
+                        "id": f"{sid}-{k}", "unit": mod.UNIT, "stage": "L0", "form": "cloze", "types": ["背誦"],
+                        "concept": "", "stem": sent, "stem_images": [], "group_id": "", "group_text": head, "group_images": [],
+                        "options": [], "answer": ans, "tolerance": 0.0, "explanation": "", "explanation_images": [],
+                        "explanation_source": "", "dup_group": sid, "auto_paper": True, "difficulty": "",
+                        "source_type": "自編", "source_name": getattr(mod, "SOURCE", "學習單"), "year": "", "adapted": False,
+                        "note": "L0 背誦", "status": "PUBLISHED", "concepts": []})
+        counts[mod.UNIT] = n
+        print(f"{mod.UNIT} L0 背誦：{n} 格（{f.name}）")
+    return counts
+
+
 def _load_kg():
     import importlib.util
     spec = importlib.util.spec_from_file_location("kg", ROOT / "工具/課綱標記.py")
@@ -219,6 +250,7 @@ def main():
     apply_curriculum(questions)
     for q in questions:
         underline_q(q)
+    recite = add_recite(questions)
 
     # 闖關設定：只有特別設定（例如舊綱題不開放）的單元會有列；其餘依題庫自動產生
     stage_rows = {(s(d["單元"]), STAGE[s(d["關卡"])]): d for d in rows(wb["闖關設定"])}
@@ -232,6 +264,11 @@ def main():
                                 "pass_score": int(d["及格分數"]) if d and s(d.get("及格分數", "")) else None,
                                 "per_paper": int(d["每卷題數"]) if d and s(d.get("每卷題數", "")) else None,
                                 "open": not (d and s(d.get("開放", "")) == "否")})
+    # L0 背誦：70 分及格；格子少出 20 格（每格 5 分）、多（50 格以上）出 25 格（每格 4 分）
+    for r in unit_stages:
+        if r["stage"] == "L0":
+            r["pass_score"] = r["pass_score"] or 70
+            r["per_paper"] = r["per_paper"] or (25 if recite.get(r["unit"], 0) >= 50 else 20)
     # 大單元複習：排在最後一個成員單元後面
     for u in units.values():
         u.update(kind="lesson", subject="地科" if u["code"].startswith("07") else "理化")
