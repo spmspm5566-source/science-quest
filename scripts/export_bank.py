@@ -6,6 +6,7 @@
 輸出 units.json、unit_stages.json、concepts.json、misconceptions.json、questions.json、question_templates.json。
 """
 import json
+import random
 import re
 import sys
 from pathlib import Path
@@ -109,6 +110,13 @@ def add_r3(code, questions, unit_stages, concept_codes):
         print(f"{code} R3：引用 {len(mod.PICKS)} 題、AI出題 {len(new) - len(mod.PICKS)} 題（{f.name}）")
 
 
+def ord_key(t):
+    """「甲」「甲和丙」這類選項的排序鍵（同 core/options.ts ordinalKey）；不是就回傳 None"""
+    core = re.sub(r"[、，,\s和與及跟或]", "", t)
+    core = re.sub(r"^只有", "", core)
+    return [ "甲乙丙丁戊己庚辛壬癸".index(c) for c in core ] if core and all(c in "甲乙丙丁戊己庚辛壬癸" for c in core) else None
+
+
 def add_ai(questions):
     """單元的 AI 原創選擇題（2026-12-16 起）：工具/AI題_*.py 的 ITEMS，
     每題 (ID 後綴, 同題群組, 題幹, [A,B,C,D], 答案, [迷思A~D], 觀念, 難易度, 詳解)；放 L3 知識應用。"""
@@ -121,6 +129,17 @@ def add_ai(questions):
         for sfx, dup, stem, opts, ans, mis, concept, diff, expl in mod.ITEMS:
             if len(opts) != 4 or len(mis) != 4 or ans not in "ABCD" or len(set(opts)) != 4:
                 raise ValueError(f"{f.name} {sfx} 選項／迷思／答案格式不對")
+            # 存的順序（審題頁、老師後台看到的）：選項只有甲乙丙丁就照甲→丁排；其他打亂，答案不要都是 A（老師 2026-12-17）。
+            # 學生畫面另外每次照 optionPerm 排（甲乙丙丁依序、其他每次重新打亂）。
+            right = opts["ABCD".index(ans)]
+            pairs = list(zip(opts, mis))
+            ordk = [ord_key(t) for t in opts]
+            if all(ordk):
+                pairs.sort(key=lambda x: ord_key(x[0]))
+            else:
+                random.Random(f"{mod.UNIT}-AI-{sfx}").shuffle(pairs)
+            opts, mis = [x[0] for x in pairs], [x[1] for x in pairs]
+            ans = "ABCD"[opts.index(right)]
             questions.append({
                 "id": f"{mod.UNIT}-AI-{sfx}", "unit": mod.UNIT, "stage": getattr(mod, "STAGE", "L3"), "form": "single", "types": ["素養"],
                 "concept": concept, "stem": stem, "stem_images": [], "group_id": "", "group_text": "", "group_images": [],
