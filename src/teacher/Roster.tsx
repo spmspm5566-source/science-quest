@@ -148,9 +148,10 @@ export function RosterTab() {
                 <div className="text-xs text-muted">{[s.elite && s.elite + ' ' + s.eliteSeat + '號', s.eighth && '第八節', s.summer && s.summer].filter(Boolean).join('・')}</div></td>
               <td className="max-w-48 truncate text-sm">{s.email || (s.pendingEmail ? <span className="text-amber-700">待確認</span> : <span className="text-muted">未綁定</span>)}</td>
               <td className="whitespace-nowrap">{s.group ? `${s.group} 組・${s.role}` : s.prefGroup ? <span className="text-muted">預排 {s.prefGroup}・{s.prefRole}</span> : '—'}</td>
-              <td className="text-sm">{s.note}</td>
+              <td className="min-w-40 text-sm">{s.note}</td>
               <td>
-                <div className="flex flex-wrap gap-1">
+                {/* 手機上欄位被擠窄時按鈕會直排、把整列撐高（2026-12-17 老師回報）→ 不換行，表格左右滑 */}
+                <div className="flex flex-nowrap gap-1 whitespace-nowrap">
                   <Btn small kind="plain" onClick={() => setEdit({ ...s })}>編輯</Btn>
                   {canGroup(s) && <Btn small kind="plain" onClick={() => setGrp({ ...s, group: s.group || '', role: s.role || '組員' })}>分組</Btn>}
                   {s.email && <Btn small kind="ghost" onClick={() => t.impersonate(s.id)}>測試</Btn>}
