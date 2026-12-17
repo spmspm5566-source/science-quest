@@ -391,9 +391,11 @@ export async function review(req: Req, me: Me, a: Row) {
     req.stagesOf(u).forEach(st => { if ((stage === '全部' || stage === st) && sm[st] === ST.PASS) pairs.push([u, st]); });
   });
   if (!pairs.length) fail('選的單元' + (stage === '全部' ? '' : '在「' + stageName(stage) + '」') + '還沒有已過關的階段；綜合複習只出已過關階段的題目');
-  const ids = reviewPaper(req.bank.bank, pairs, n);
+  const h = await History.load(req, s.key);
+  // 錯題多的單元多出幾題（老師 2026-12-17）：各組還沒消除的錯題，權重高的在前
+  const wrong = pairs.map(([u, st]) => wrongOf(req, h, u, st).slice().sort((x, y) => y.w - x.w).map(x => x.id));
+  const ids = reviewPaper(req.bank.bank, pairs, n, wrong);
   const label = units.map(u => req.unitName(u)).join('、') + '｜' + (stage === '全部' ? '各階段混合' : stageName(stage));
-  const h = await History.load(req, s.key, false);
   const no = h.atts.filter(x => x.unit === REVIEW_UNIT).length + 1;
   return paperView(req, await saveActive(req, newActive(req, s.key, REVIEW_UNIT, label, no, 'review', shuffle(ids))), s);
 }

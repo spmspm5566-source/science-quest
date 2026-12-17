@@ -134,11 +134,42 @@ export function wrongPaper(bank: Question[], byId: Record<string, Question>, uni
   return { ids: p.chosen, gen };
 }
 
-/** 綜合複習：pairs＝已過關的 [單元, 關卡]；各組平均分配，再補滿 n 題 */
-export function reviewPaper(bank: Question[], pairs: [string, Stage][], n: number): string[] {
+/**
+ * 綜合複習題數分配（老師 2026-12-17：錯題多的單元多出幾題）：
+ * 權重＝1＋該組還沒消除的錯題數；題數夠時每組至少 1 題，其餘依權重以最大餘數法分配。
+ */
+export function reviewShares(wrongCounts: number[], n: number): number[] {
+  const k = wrongCounts.length;
+  if (!k) return [];
+  const base = n >= k ? 1 : 0;
+  const w = wrongCounts.map(c => 1 + Math.max(0, c));
+  const total = w.reduce((a, b) => a + b, 0);
+  const rest = n - base * k;
+  const raw = w.map(x => rest * x / total);
+  const shares = raw.map(x => base + Math.floor(x));
+  let left = n - shares.reduce((a, b) => a + b, 0);
+  raw.map((x, i) => ({ i, r: x - Math.floor(x), w: w[i] }))
+    .sort((a, b) => b.r - a.r || b.w - a.w)
+    .forEach(o => { if (left > 0) { shares[o.i]++; left--; } });
+  return shares;
+}
+
+/**
+ * 綜合複習：pairs＝已過關的 [單元, 關卡]；wrong＝各組還沒消除的錯題（權重高的在前，可省略＝平均分配）。
+ * 錯題多的組分到較多題；組內先放錯題（最多占該組一半），其餘依觀念輪流抽，最後補滿 n 題。
+ */
+export function reviewPaper(bank: Question[], pairs: [string, Stage][], n: number, wrong: string[][] = []): string[] {
   const p = new Picker();
   const pools = pairs.map(([u, st]) => pool(bank, u, st));
-  pools.forEach((pl, i) => p.balanced(pl, p.chosen.length + Math.floor(n / pairs.length) + (i < n % pairs.length ? 1 : 0)));
+  const shares = reviewShares(pairs.map((_, i) => (wrong[i] || []).length), n);
+  pools.forEach((pl, i) => {
+    const target = p.chosen.length + shares[i];
+    const inPool: Record<string, Question> = {};
+    pl.forEach(q => { inPool[q.id] = q; });
+    const maxWrong = p.chosen.length + Math.ceil(shares[i] / 2);
+    (wrong[i] || []).forEach(id => { if (p.chosen.length < maxWrong && p.can(inPool[id])) p.take(inPool[id]); });
+    p.balanced(pl, target);
+  });
   p.balanced(pools.flat(), n);
   return p.chosen;
 }

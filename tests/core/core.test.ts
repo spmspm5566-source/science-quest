@@ -3,7 +3,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   type Question, type Detail, type Attempt, type Stage, ST,
   optionPerm, autoOK, prepareBank, wordChips, pool, srcLabel,
-  sameConceptExtra, commonPaper, retakePaper, wrongPaper, reviewPaper, Picker,
+  sameConceptExtra, commonPaper, retakePaper, wrongPaper, reviewPaper, reviewShares, Picker,
   wrongInfo, keyWindowOf, WRONG_W, type KeyWindows,
   passedScore, stageGrade, unitGrade, unitGradeFor, numList, examNoOf, DEFAULT_BASES,
   statusMap, nextStatus, gradeOne, spectrumOf, DEFAULT_SPEC, genFromTemplate, setRandom, seeded, termOf, termLabel, parseDates,
@@ -160,6 +160,18 @@ describe('組卷', () => {
     const r = reviewPaper(b2, [['0402', 'L2'], ['0401', 'L1']], 9);
     expect(r.length).toBe(9);
     expect(r.filter(id => id.startsWith('x')).length).toBe(4);
+  });
+  it('綜合複習：錯題多的單元多出幾題，錯題先放', () => {
+    expect(reviewShares([0, 0], 10)).toEqual([5, 5]);
+    expect(reviewShares([4, 0], 10)).toEqual([8, 2]);
+    expect(reviewShares([3, 1, 0], 20).reduce((a, b) => a + b, 0)).toBe(20);
+    expect(Math.min(...reviewShares([9, 0, 0], 5))).toBe(1);
+    const b2 = Array.from({ length: 20 }, (_, i) => Q({ id: 'a' + i, unit: 'U1', stage: 'L1', concept: 'C' + (i % 4) }))
+      .concat(Array.from({ length: 20 }, (_, i) => Q({ id: 'b' + i, unit: 'U2', stage: 'L1', concept: 'D' + (i % 4) })));
+    const r = reviewPaper(b2, [['U1', 'L1'], ['U2', 'L1']], 10, [['a3', 'a7', 'a11', 'a15'], []]);
+    expect(r.length).toBe(10);
+    expect(r.filter(id => id.startsWith('a')).length).toBe(8);
+    expect(r.slice(0, 4).sort()).toEqual(['a11', 'a15', 'a3', 'a7']);
   });
 });
 

@@ -136,7 +136,7 @@ function ReviewCard({ init, onReview }: { init: InitData; onReview: (units: stri
   const avail = rv.units.filter(u => u.passed.length);
   return (
     <Card title="📚 綜合複習">
-      <Muted>可以自己選幾個單元一起練習；只會出你「已過關」階段的題目。這是自由練習、不計分，答錯的題目會列入各單元的「錯題加強」。</Muted>
+      <Muted>可以自己選幾個單元一起練習；只會出你「已過關」階段的題目，錯題越多的單元出越多題，還沒消除的錯題會先出。這是自由練習、不計分，答錯的題目會列入各單元的「錯題加強」。</Muted>
       {rv.active
         ? <Btn className="mt-3" onClick={() => onReview([], '', 0)}>繼續綜合複習（{rv.active}）</Btn>
         : !avail.length ? <Muted className="mt-3">還沒有已過關的階段，先去闖關吧！</Muted>
