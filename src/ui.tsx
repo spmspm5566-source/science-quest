@@ -150,7 +150,50 @@ const UiCtx = createContext<{ toast: (m: string) => void; ask: (msg: ReactNode, 
 });
 export const useUi = () => useContext(UiCtx);
 
+const isTextField = (el: EventTarget | null) => el instanceof HTMLTextAreaElement
+  || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range', 'date', 'file'].includes(el.type));
+
+/**
+ * 手機、平板打字時（2026-12-17 老師回報：填空時螢幕鍵盤把格子遮住）：
+ * 文字框取得焦點＝鍵盤打開 → <html> 加 kb-open（隱藏底部作答列、頂部不固定，見 index.css），
+ * 再把格子捲到「鍵盤上方可見區」的中間（iOS 鍵盤只縮小 visualViewport，所以用它來算）。
+ */
+function useKeyboardFit() {
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: coarse)').matches) return;
+    const root = document.documentElement;
+    let off = 0, fit = 0;
+    const center = (el: Element) => {
+      const vv = window.visualViewport, r = el.getBoundingClientRect();
+      const top = vv ? vv.offsetTop : 0, h = vv ? vv.height : window.innerHeight;
+      const dy = r.top - top - (h - r.height) / 2;
+      if (Math.abs(dy) > 8) window.scrollBy(0, dy);
+    };
+    const onIn = (e: FocusEvent) => {
+      if (!isTextField(e.target)) return;
+      clearTimeout(off); clearTimeout(fit);
+      root.classList.add('kb-open');
+      fit = window.setTimeout(() => center(e.target as Element), 350);   // 等鍵盤動畫
+    };
+    const onOut = () => {
+      clearTimeout(off);
+      off = window.setTimeout(() => { if (!isTextField(document.activeElement)) root.classList.remove('kb-open'); }, 150);
+    };
+    const onResize = () => { if (root.classList.contains('kb-open') && isTextField(document.activeElement)) center(document.activeElement!); };
+    document.addEventListener('focusin', onIn);
+    document.addEventListener('focusout', onOut);
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('focusin', onIn);
+      document.removeEventListener('focusout', onOut);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      root.classList.remove('kb-open');
+    };
+  }, []);
+}
+
 export function UiProvider({ children }: { children: ReactNode }) {
+  useKeyboardFit();
   const [msg, setMsg] = useState('');
   const [ask, setAsk] = useState<Ask | null>(null);
   const [img, setImg] = useState('');

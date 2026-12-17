@@ -69,7 +69,7 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
         ))}
       </Card>}
 
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 pt-3 backdrop-blur">
+      <div className="kb-hide safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 pt-3 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-sm text-muted">已作答 {done} / {total}</div>

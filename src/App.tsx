@@ -27,7 +27,7 @@ function Root() {
 function Shell({ children, who, right, tabs, banner }: { children: React.ReactNode; who?: string; right?: React.ReactNode; tabs?: React.ReactNode; banner?: React.ReactNode }) {
   return (
     <div className="min-h-dvh">
-      <header className="safe-top sticky top-0 z-30 border-b border-line bg-white">
+      <header className="app-header safe-top sticky top-0 z-30 border-b border-line bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
           <h1 className="text-lg font-bold">🔬 自然科闖關</h1>
           {who && <span className="min-w-0 flex-1 truncate text-sm text-muted">{who}</span>}

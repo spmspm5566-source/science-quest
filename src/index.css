@@ -24,6 +24,10 @@ body { background: var(--color-page); color: var(--color-ink); font-size: 17px; 
 .safe-bottom { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 /* 輸入框字級 ≥16px，iPhone 才不會自動放大 */
 input, select, textarea { font-size: 17px; }
+/* 手機鍵盤打開時（ui.tsx useKeyboardFit）：底部作答列先藏起來、頂部標題列跟著捲走，讓格子留在可見區 */
+.kb-open .kb-hide { display: none; }
+.kb-open .app-header { position: static; }
+.kb-open main { padding-bottom: 60vh; }  /* 最後幾格也能捲到鍵盤上方 */
 .stem { white-space: pre-wrap; line-height: 1.75; }
 table.tbl { border-collapse: collapse; width: 100%; font-size: 15px; }
 table.tbl th, table.tbl td { border-bottom: 1px solid var(--color-line); padding: 8px 6px; text-align: left; vertical-align: top; }
