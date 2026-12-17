@@ -225,6 +225,35 @@ function RevealBox({ r }: { r: RevealInfo }) {
   );
 }
 
+/** 答案疑義（2026-12-17 老師決定）：認為答案有問題、或自己的寫法也可以接受時，寫理由送給老師審 */
+function DisputeBtn({ attemptId, qid, stem, rightAnswer }: { attemptId: string; qid: string; stem: string; rightAnswer: string }) {
+  const { toast } = useUi();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (sent) return <div className="mt-2 text-sm font-bold text-st-coop">✋ 已提出疑義，老師審核後會在「我的紀錄」顯示結果</div>;
+  const send = async () => {
+    setBusy(true);
+    try { await call('dispute', { attemptId, qid, reason, stem, rightAnswer }); setSent(true); setOpen(false); toast('已送出疑義'); }
+    catch (e) { toast(errMsg(e)); }
+    finally { setBusy(false); }
+  };
+  return <>
+    <Btn small kind="plain" className="mt-2" onClick={() => setOpen(true)}>✋ 提出疑義</Btn>
+    {open && (
+      <Modal title="提出疑義" onClose={() => setOpen(false)} footer={<>
+        <Btn kind="plain" onClick={() => setOpen(false)}>取消</Btn>
+        <Btn disabled={busy || !reason.trim()} onClick={send}>送給老師</Btn>
+      </>}>
+        <Muted>你認為正確答案有問題，或你的寫法意思一樣、也應該算對嗎？寫下理由，老師看過後會決定算對或維持原判。每一題只能提一次。</Muted>
+        <textarea className="mt-3 min-h-28 w-full rounded-xl border border-slate-300 p-3" maxLength={300} value={reason}
+          onChange={e => setReason(e.target.value)} placeholder="例如：題目問的是大氣，我寫「大氣」意思和「大氣層」一樣" />
+      </Modal>
+    )}
+  </>;
+}
+
 export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => void; onAgain: () => void }) {
   const again = r.kind !== 'review' && (r.practice || r.status === '可再作答' || r.status === '待獨立作答');
   const w = r.stage === 'L0' ? '格' : '題';
@@ -258,6 +287,7 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
             {w.detail && <div className="stem mt-1.5 text-[15px]"><b>詳解：</b><Rich text={w.detail} /></div>}
             {w.concept && <Muted>觀念：{w.concept}{w.from && `（出自 ${w.from}，可以回這一節看觀念）`}</Muted>}
             <Figs urls={w.figs} />
+            {r.attemptId && !w.revealed && w.yourAnswer !== '（未作答）' && <DisputeBtn attemptId={r.attemptId} qid={w.qid} stem={w.stem} rightAnswer={w.rightAnswer} />}
           </div>
         ))}
       </Card>

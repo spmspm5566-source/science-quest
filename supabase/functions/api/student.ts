@@ -1,5 +1,6 @@
 // 學生 API（舊版 api_init、api_bind、api_setGroup、api_start、api_review、api_reveal、api_submit、api_records、api_group、api_coopDone）
 import { DuplicateError, type Row } from '../_shared/db.ts';
+import { myDisputes } from './disputes.ts';
 import {
   type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
   CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
@@ -499,7 +500,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const message = stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry)
     : practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry) : MSG[next];
   return {
-    unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong,
+    attemptId: act.id, unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong,
     counted: countable ? countedOf(req, h, unit, stage) : null,
   };
 }
@@ -545,6 +546,7 @@ export async function recordsOf(req: Req, s: Pick<Stu, 'key' | 'cls'>) {
       return { code, name: m?.name || code, idea: m?.student_idea || '', correct: m?.correct_idea || '', count };
     }).sort((a, b) => b.count - a.count).slice(0, 6),
     weakConcepts: Object.values(conc).filter(c => c.wrong).sort((a, b) => b.wrong / b.total - a.wrong / a.total).slice(0, 6),
+    disputes: await myDisputes(req, s),
   };
 }
 

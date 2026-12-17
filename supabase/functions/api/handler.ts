@@ -3,6 +3,7 @@ import type { Row } from '../_shared/db.ts';
 import { type Ctx, Req, UserError, fail } from './context.ts';
 import * as S from './student.ts';
 import * as T from './teacher.ts';
+import * as D from './disputes.ts';
 
 /** 校外測試須知（老師 2026-12-16）：改內容要換版本，已同意的人不用重新同意（版本記在 guest_testers） */
 export const GUEST_NOTICE_VERSION = '2026-12-16b';   // b：開放出版社題庫（老師 2026-12-16）；版本不同要重新同意
@@ -43,7 +44,7 @@ async function meOf(req: Req, real: string, teacher: Row | null, as?: string): P
 
 const STUDENT: Record<string, (req: Req, me: S.Me, a: Row) => Promise<unknown>> = {
   setGroup: S.setGroup, start: S.start, recite: S.recite, review: S.review, reveal: S.reveal, submit: S.submit,
-  records: (req, me) => S.records(req, me), group: (req, me) => S.group(req, me), coopDone: S.coopDone,
+  dispute: D.dispute, records: (req, me) => S.records(req, me), group: (req, me) => S.group(req, me), coopDone: S.coopDone,
   liveCheck: (req, me) => T.liveCheck(req, me), liveStart: (req, me) => T.liveStart(req, me), liveSubmit: T.liveSubmit,
 };
 
@@ -56,6 +57,7 @@ const TEACHER: Record<string, (req: Req, me: S.Me, a: Row) => Promise<unknown>> 
   saveRoster: T.saveRoster, unbind: T.unbind, approve: T.approve, approveAll: (req, me) => T.approveAll(req, me),
   grades: T.grades, spectrum: T.spectrum, history: T.history, archiveGraduates: (req, me) => T.archiveGraduates(req, me),
   getSettings: (req, me) => T.getSettings(req, me), saveSettings: T.saveSettings,
+  teacherDisputes: D.teacherDisputes, decideDispute: D.decideDispute,
   guests: (req, me) => T.guests(req, me), addGuest: T.addGuest, removeGuest: T.removeGuest,
   teachers: (req, me) => T.teachers(req, me), addTeacher: T.addTeacher, removeTeacher: T.removeTeacher,
 };

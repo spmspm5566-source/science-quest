@@ -26,6 +26,11 @@ export function RecordsBody({ d }: { d: any }) {
       <div className="flex flex-wrap gap-2">{d.sceneAvg.map((s: any) => <Kpi key={s.label} label={s.label + `（${s.count} 次）`} value={s.avg ?? '—'} />)}</div>
     </>}
 
+    {d.disputes?.length > 0 && <>
+      <H3>我提出的疑義</H3>
+      {d.disputes.map((x: any) => <DisputeCard key={x.id} x={x} />)}
+    </>}
+
     <H3>各關平均</H3>
     {stageRows.length ? (
       <div className="overflow-x-auto"><table className="tbl">
@@ -65,6 +70,20 @@ export function RecordsBody({ d }: { d: any }) {
       </table></div>
     ) : <Muted>還沒有作答紀錄</Muted>}
   </>;
+}
+
+const DISPUTE_COLOR: Record<string, string> = { pending: 'border-st-coop bg-amber-50', accepted: 'border-st-pass bg-green-50', rejected: 'border-slate-400 bg-slate-50' };
+/** 答案疑義的結果（審核中／算對／維持原判＋老師說明） */
+export function DisputeCard({ x }: { x: any }) {
+  return (
+    <div className={'my-2 rounded-r-xl border-l-4 px-3 py-2 text-[15px] leading-relaxed ' + (DISPUTE_COLOR[x.status] || '')}>
+      <div className="flex flex-wrap items-center gap-x-2"><b>{x.statusLabel}</b><span className="text-sm text-muted">{x.unitName}・{stageName(x.stage)}・{fmtTime(x.at)}</span></div>
+      {x.stem && <div className="stem mt-1">{x.stem}</div>}
+      <div>我的答案：{x.given || '（未作答）'}；原本的正確答案：{x.rightAnswer}</div>
+      <div className="text-muted">我的理由：{x.reason}</div>
+      {x.reply && <div>老師說明：{x.reply}</div>}
+    </div>
+  );
 }
 
 export function Kpi({ label, value }: { label: React.ReactNode; value: React.ReactNode }) {
