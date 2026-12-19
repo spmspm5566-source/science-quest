@@ -38,6 +38,7 @@ node scripts/check-sql.mjs         # 用 PGlite 檢查資料表 SQL
 node scripts/import.ts --owner 老師email --images   # 匯入題庫、名單、圖片（先設 $env:SUPABASE_SECRET_KEY）
 npx supabase db push --linked --yes                 # 套用新的 migration
 npx supabase functions deploy api --project-ref pgwpmbskbrjbibiuaqnd --use-api --yes   # 部署 API
+npx supabase functions deploy lab --project-ref pgwpmbskbrjbibiuaqnd --use-api --yes   # 部署實驗評量 API
 git push origin HEAD:main                           # 推網頁（GitHub Actions 自動部署）
 ```
 
@@ -55,6 +56,27 @@ git push origin HEAD:main                           # 推網頁（GitHub Actions
 | `disputes.ts` | 答案疑義：學生 dispute；老師 teacherDisputes、decideDispute（算對＝regrade 改答對、重新計分、及格即過關，可一併改同答案）；學生結果在 records.disputes |
 
 `tests/api` 用 PGlite 套正式 migration、匯入真實題庫，跑完整闖關流程。圖片在 Storage 的名稱用 `imageKey()`（中文檔名轉 base64url）。
+
+## 實驗評量 API（supabase/functions/lab）
+
+實驗評量系統（網頁在 `F:\實驗評量系統\web`）共用這個 Supabase：讀 `roster`／`org_members`／`guest_testers`，只寫自己的 `lab_` 資料表（migration `20261219000000_lab.sql`）。找場域的規則抽到 `_shared/identity.ts`，`api` 和 `lab` 共用。
+
+| 檔案 | 內容 |
+|---|---|
+| `index.ts` | 進入點：驗證登入、Claude API（官方 SDK）、照片中繼站 |
+| `handler.ts` | 依 action 分派；老師可用 `as` 以學生身分測試 |
+| `experiments.ts` | 實驗 CRUD、範本、學生作答、計分、學習分析 |
+| `uploads.ts` | 照片上傳（簽章憑證＋中繼站收據）、批改、發佈 |
+| `ai.ts` | AI 批改、試批、用量上限、AI 設定 |
+| `relay.ts` | 和 Google 雲端硬碟中繼站（GAS）之間的 HMAC 簽章 |
+
+照片存學校 Google 雲端硬碟，資料庫只記檔案 id。Edge Function secrets：
+
+```
+npx supabase secrets set ANTHROPIC_API_KEY=... LAB_RELAY_URL=https://script.google.com/macros/s/.../exec LAB_RELAY_SECRET=... --project-ref pgwpmbskbrjbibiuaqnd
+```
+
+測試：`npx vitest run tests/lab`（PGlite＋假中繼站＋假 AI）。
 
 ## 網頁（src）
 

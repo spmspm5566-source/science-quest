@@ -4,3 +4,7 @@ project_id = "pgwpmbskbrjbibiuaqnd"
 [functions.api]
 # API 自己用 admin.auth.getUser() 驗證登入（新版金鑰的 JWT 不一定能被閘道驗證）
 verify_jwt = false
+
+[functions.lab]
+# 實驗評量系統的 API；和 api 一樣自己用 admin.auth.getUser() 驗證登入
+verify_jwt = false

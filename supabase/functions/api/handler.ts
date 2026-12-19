@@ -1,5 +1,6 @@
 // API 入口：驗證身分 → 找場域 → 依 action 分派。和 Supabase 無關的部分都在這裡，測試直接呼叫 handle()。
 import type { Row } from '../_shared/db.ts';
+import { IdentityError, findOrg } from '../_shared/identity.ts';
 import { type Ctx, Req, UserError, fail } from './context.ts';
 import * as S from './student.ts';
 import * as T from './teacher.ts';
@@ -19,16 +20,12 @@ export interface Call { action: string; args?: Row; as?: string }
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 
-/** 依登入的 email 找場域：先看老師名單，再看學校網域 */
+/** 依登入的 email 找場域：規則在 _shared/identity.ts（實驗評量系統共用） */
 async function orgOf(req: Req, email: string) {
-  const [m] = await req.db.select('org_members', { email });
-  if (m) return { orgId: m.org_id as string, teacher: m };
-  const [g] = await req.db.select('guest_testers', { email });
-  if (g) { req.guest = true; req.guestRow = g; return { orgId: g.org_id as string, teacher: null }; }
-  const domain = email.split('@')[1] || '';
-  const [o] = await req.db.select('organizations', { email_domain: domain });
-  if (!o) fail('這個帳號（' + email + '）不是學校帳號，請改用學校的 Google 帳號登入（校外測試者請先請老師把這個帳號加進「校外測試帳號」）');
-  return { orgId: o.id as string, teacher: null };
+  let id;
+  try { id = await findOrg(req.db, email); } catch (e) { if (e instanceof IdentityError) fail(e.message); throw e; }
+  if (id.guest) { req.guest = true; req.guestRow = id.guest; }
+  return { orgId: id.orgId, teacher: id.teacher };
 }
 
 async function meOf(req: Req, real: string, teacher: Row | null, as?: string): Promise<S.Me> {
