@@ -43,6 +43,9 @@ export interface SubmitResult {
   attemptId?: string;
   unit: string; stage: string; attemptNo: number; score: number; correct: number; total: number; pass: number; passed: boolean;
   practice: boolean; kind: string; status: string; message: string; counted: { score: number; passed: boolean; rule?: string } | null;
-  wrong: { qid: string; stem: string; src: string; groupText: string; revealed: boolean; yourAnswer: string; rightAnswer: string; concept: string; from?: string; misconception: Mis | null; detail: string; figs: string[] }[];
+  wrong: { qid: string; stem: string; src: string; groupText: string; revealed: boolean; yourAnswer: string; rightAnswer: string; concept: string; from?: string; misconception: Mis | null; detail: string; figs: string[];
+    stemImgs?: string[]; groupImgs?: string[]; options?: { text: string; imgs: string[] }[]; yourPos?: number; rightPos?: number }[];
+  /** 結果頁題目圖、選項圖的短期網址 */
+  images?: Record<string, string>;
 }
 export interface ViewOpt { key: string; label: string }

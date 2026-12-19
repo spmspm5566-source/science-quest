@@ -4,7 +4,7 @@ import { myDisputes } from './disputes.ts';
 import {
   type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
   CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
-  optionPerm, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, shuffle, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
+  optionPerm, orderPaper, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
 } from '../_shared/core/index.ts';
 import {
   type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, isTestSeat, keyWindows, num,
@@ -87,8 +87,29 @@ function answerText(q: Question, perm: number[]) {
   if (q.form === 'cloze') return clozeAnswers(q, perm)[0] || '';
   return LETTERS[perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer.trim()))] || q.answer;
 }
+/**
+ * 詳解裡的選項代號「(C)」改成學生畫面上的代號（選項有洗牌，稽核 CTRL-02）。
+ * 只換括號裡的單一字母；沒括號的 A、B 多半是圖上的標記（A 球、A 點），不動。
+ */
+export function remapLetters(text: string, q: Question, perm: number[]) {
+  if (q.form !== 'single' || !perm.length || perm.every((v, i) => v === i)) return text;
+  return text.replace(/([（(])\s*([A-D])\s*([）)])/g, (all, l: string, x: string, r: string) => {
+    const pos = perm.indexOf((LETTERS as readonly string[]).indexOf(x));
+    return pos >= 0 ? l + LETTERS[pos] + r : all;
+  });
+}
+/** 單選題在結果頁的樣子：畫面上的選項順序（含圖）、學生選的位置、正解位置 */
+function choiceView(q: Question, raw: unknown, perm: number[]) {
+  if (q.form !== 'single' || !perm.length) return {};
+  const pos = raw === undefined || raw === null || raw === '' ? -1 : Number(raw);
+  return {
+    options: perm.map(i => ({ text: q.options[i]?.text || '', imgs: q.options[i]?.images || [] })),
+    yourPos: pos >= 0 && pos < perm.length ? pos : -1,
+    rightPos: perm.indexOf((LETTERS as readonly string[]).indexOf(q.answer.trim())),
+  };
+}
 async function revealInfo(req: Req, q: Question, perm: number[]) {
-  return { answer: answerText(q, perm), detail: q.explanation || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q), from: fromOf(req, q) };
+  return { answer: answerText(q, perm), detail: remapLetters(q.explanation, q, perm) || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q), from: fromOf(req, q) };
 }
 async function hintInfo(req: Req, q: Question) {
   return { hint: true, concept: req.conceptName(q.concept), figs: await conceptFigs(req, q.concept), from: fromOf(req, q) };
@@ -329,7 +350,7 @@ export async function start(req: Req, me: Me, a: Row) {
     const ids = prepPaper(req.bank.bank, unit, stage, n, keep);
     if (!ids.length) fail('這一關的題目不夠練習（題目都在正式挑戰卷裡），請找老師');
     const no = mine.filter(x => x.kind === 'prep').length + 1;
-    return paperView(req, await saveActive(req, newActive(req, s.key, unit, stage, no, 'prep', shuffle(ids))), s, h);
+    return paperView(req, await saveActive(req, newActive(req, s.key, unit, stage, no, 'prep', orderPaper(ids, req.bank.byId))), s, h);
   }
   await req.progressOf([s.key]);
   const status = req.statusMap(s.key, unit)[stage]!;
@@ -342,11 +363,11 @@ export async function start(req: Req, me: Me, a: Row) {
   if (practice && wantKind === 'wrong') {
     const w = wrongPaper(req.bank.bank, req.bank.byId, unit, stage, wrongOf(req, h, unit, stage), req.bank.templates);
     if (!w.ids.length) fail('這一關目前沒有需要加強的錯題，可以改按「重複練習」');
-    act = newActive(req, s.key, unit, stage, no, 'wrong', shuffle(w.ids), w.gen);
+    act = newActive(req, s.key, unit, stage, no, 'wrong', orderPaper(w.ids, { ...req.bank.byId, ...w.gen }), w.gen);
   } else {
     const ids = no === 1 && !practice ? await commonIds(req, unit, stage, n, s.name)
       : retakePaper(req.bank.bank, unit, stage, n, h.detOf(unit, stage), mine, num(req.cfg, '錯題上限比例'));
-    act = newActive(req, s.key, unit, stage, no, practice ? 'practice' : no === 1 ? 'A' : 'personal', shuffle(ids));
+    act = newActive(req, s.key, unit, stage, no, practice ? 'practice' : no === 1 ? 'A' : 'personal', orderPaper(ids, req.bank.byId));
   }
   return paperView(req, await saveActive(req, act), s, h);
 }
@@ -389,7 +410,8 @@ export async function review(req: Req, me: Me, a: Row) {
   const pairs: [string, Stage][] = [];
   units.forEach(u => {
     const sm = req.statusMap(s.key, u);
-    req.stagesOf(u).forEach(st => { if ((stage === '全部' || stage === st) && sm[st] === ST.PASS) pairs.push([u, st]); });
+    // 背誦（L0）是整份學習單的填空格，不能單獨混進綜合複習（稽核 CTRL-01）
+    req.stagesOf(u).forEach(st => { if (st !== RECITE && (stage === '全部' || stage === st) && sm[st] === ST.PASS) pairs.push([u, st]); });
   });
   if (!pairs.length) fail('選的單元' + (stage === '全部' ? '' : '在「' + stageName(stage) + '」') + '還沒有已過關的階段；綜合複習只出已過關階段的題目');
   const h = await History.load(req, s.key);
@@ -398,7 +420,7 @@ export async function review(req: Req, me: Me, a: Row) {
   const ids = reviewPaper(req.bank.bank, pairs, n, wrong);
   const label = units.map(u => req.unitName(u)).join('、') + '｜' + (stage === '全部' ? '各階段混合' : stageName(stage));
   const no = h.atts.filter(x => x.unit === REVIEW_UNIT).length + 1;
-  return paperView(req, await saveActive(req, newActive(req, s.key, REVIEW_UNIT, label, no, 'review', shuffle(ids))), s);
+  return paperView(req, await saveActive(req, newActive(req, s.key, REVIEW_UNIT, label, no, 'review', orderPaper(ids, req.bank.byId))), s);
 }
 
 // ---------- 看答案／看提示 ----------
@@ -416,6 +438,7 @@ export async function reveal(req: Req, me: Me, a: Row) {
 // ---------- 交卷 ----------
 const MSG: Record<string, string> = {
   [ST.PASS]: '恭喜過關！下一關已經解鎖。',
+  lastPass: '恭喜過關！這個單元的關卡全部完成了，可以重複練習或做錯題加強，也可以到下一個單元。',
   [ST.SOLO]: '分數達標了！因為這次有被協助，請再獨立完成一次（會換一份卷）才算過關。',
   [ST.COOP]: '還差一點！請先和小組共學，組長按「本組共學完成」後，再作答一次（錯題會優先出現）。',
   retry: '還差一點！先仔細看下面錯題的答案和說明，想通了再自己作答一次（會換卷，錯題優先出現）。如果第二次還是沒過，就要先進行小組共學。',
@@ -458,7 +481,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const ids: string[] = act.question_ids;
   const show = canSeeAnswer(act);
   let correct = 0;
-  const items: Row[] = [], wrong: Row[] = [];
+  const items: Row[] = [], wrong: Row[] = [], imgNames: string[] = [];
   for (const id of ids) {
     const q = bank[id], isRev = revealed.includes(id);
     const g = gradeOne(q, answers[id], perms[id] || []);
@@ -476,8 +499,11 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
         yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
         rightAnswer: g.rightText, concept: req.conceptName(q.concept), from: fromOf(req, q),
         misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,
-        detail: q.explanation, figs: await qFigs(req, q),
+        detail: remapLetters(q.explanation, q, perms[id] || []), figs: await qFigs(req, q),
+        // 結果頁要看得到題目圖和選項圖（稽核 CTRL-02：圖片選項只顯示「（圖片選項）」）
+        stemImgs: q.stemImages, groupImgs: q.groupImages, ...choiceView(q, answers[id], perms[id] || []),
       });
+      imgNames.push(...q.stemImages, ...q.groupImages, ...(q.form === 'single' ? q.options.flatMap(o => o.images) : []));
     }
   }
   const total = ids.length, score = total ? Math.round(correct / total * 100) : 0;
@@ -498,9 +524,11 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const countable = !(practice || rev || !GRADE_SCENES.includes(s.scene));
   if (countable) h.atts.push({ ...toAttempt({ ...attempt, at: req.iso }) });
   const message = stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry)
-    : practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry) : MSG[next];
+    : practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry)
+    : next === ST.PASS && req.stagesOf(unit).at(-1) === stage ? MSG.lastPass : MSG[next];   // 最後一關沒有下一關（稽核 CTRL-07）
   return {
     attemptId: act.id, unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong,
+    images: imgNames.length ? await req.ctx.images(imgNames) : {},
     counted: countable ? countedOf(req, h, unit, stage) : null,
   };
 }

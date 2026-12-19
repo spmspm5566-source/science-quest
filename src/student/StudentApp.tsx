@@ -12,7 +12,7 @@ import { Recite } from './Recite.tsx';
 
 type View = 'map' | 'records' | 'group' | 'quiz' | 'result' | 'recite';
 
-export function StudentApp({ init, reload, shell }: { init: InitData; reload: () => void; shell: (tabs: ReactNode, body: ReactNode) => ReactNode }) {
+export function StudentApp({ init, reload, refreshing, shell }: { init: InitData; reload: () => void; refreshing?: boolean; shell: (tabs: ReactNode, body: ReactNode) => ReactNode }) {
   const { toast, ask } = useUi();
   const [view, setView] = useState<View>('map');
   const [paper, setPaper] = useState<Paper | null>(null);
@@ -47,6 +47,8 @@ export function StudentApp({ init, reload, shell }: { init: InitData; reload: ()
   else if (view === 'recite' && reciteUnit) body = <Recite unit={reciteUnit} onBack={() => go('map')} onExam={() => startQuiz(reciteUnit, 'L0')} />;
   else if (view === 'records') body = <Records />;
   else if (view === 'group') body = <GroupView onChanged={reload} />;
+  // 交卷後回地圖：等最新進度載入完才顯示，不會先看到舊的「未解鎖」（稽核 CTRL-04）
+  else if (refreshing) body = <Loading text="更新闖關進度中…" />;
   else body = <MapView init={init} onStart={startQuiz} onReview={startReview} onCoop={() => go('group')} onRecite={u => { setReciteUnit(u); setView('recite'); window.scrollTo(0, 0); }} />;
 
   return <>

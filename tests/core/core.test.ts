@@ -3,11 +3,12 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   type Question, type Detail, type Attempt, type Stage, ST,
   optionPerm, autoOK, prepareBank, wordChips, pool, srcLabel,
-  sameConceptExtra, commonPaper, retakePaper, wrongPaper, reviewPaper, reviewShares, Picker,
+  sameConceptExtra, commonPaper, retakePaper, wrongPaper, reviewPaper, reviewShares, Picker, orderPaper,
   wrongInfo, keyWindowOf, WRONG_W, type KeyWindows,
   passedScore, stageGrade, unitGrade, unitGradeFor, numList, examNoOf, DEFAULT_BASES,
   statusMap, nextStatus, gradeOne, spectrumOf, DEFAULT_SPEC, genFromTemplate, setRandom, seeded, termOf, termLabel, parseDates,
 } from '../../supabase/functions/_shared/core/index.ts';
+import { remapLetters } from '../../supabase/functions/api/student.ts';
 
 let seq = 0;
 function Q(o: Partial<Question> = {}): Question {
@@ -337,5 +338,51 @@ describe('類題範本', () => {
       const c = genFromTemplate({ ...base, id: 'K', type: '庫侖', vars: [] }, '0401', 'L3');
       expect(Number(c.answer)).toBeGreaterThan(0);
     }
+  });
+});
+
+// 稽核報告（2026-12-19）CTRL-03：「承上題」不能單獨出現、題組要排在一起
+describe('題組（承上題）', () => {
+  const grp = (gid: string, n: number, stage: Stage = 'L3') => Array.from({ length: n }, (_, i) =>
+    Q({ id: gid + '-' + (i + 1), groupId: gid, stage, concept: 'G' + gid, stem: i ? '承上題，再問一題' : '第一題' }));
+  it('只抽到「承上題」時會連同前面的題目一起出，而且排在一起、依序', () => {
+    const bank = [...grp('G1', 3), ...Array.from({ length: 12 }, (_, i) => Q({ stage: 'L3', concept: 'C' + i }))];
+    for (let k = 0; k < 40; k++) {
+      setRandom(seeded(k));
+      const r = commonPaper(bank, Object.fromEntries(bank.map(q => [q.id, q])), '0402', 'L3', 10, null);
+      const g = r.ids.filter(id => id.startsWith('G1-'));
+      if (g.includes('G1-3')) expect(g).toEqual(expect.arrayContaining(['G1-1', 'G1-2']));
+      if (g.includes('G1-2')) expect(g).toContain('G1-1');
+      const byId = Object.fromEntries(bank.map(q => [q.id, q]));
+      const o = orderPaper(r.ids, byId).filter(id => id.startsWith('G1-'));
+      const all = orderPaper(r.ids, byId);
+      expect(o).toEqual(o.slice().sort());
+      if (o.length) expect(all.indexOf(o.at(-1)!) - all.indexOf(o[0])).toBe(o.length - 1);
+    }
+  });
+  it('前面的題目在別的關卡（題組跨關卡）時，「承上題」不出', () => {
+    const [a, b] = grp('G2', 2);
+    const bank = [{ ...a, stage: 'L2' as Stage }, b, ...Array.from({ length: 12 }, (_, i) => Q({ stage: 'L3', concept: 'C' + i }))];
+    const r = commonPaper(bank, Object.fromEntries(bank.map(q => [q.id, q])), '0402', 'L3', 10, null);
+    expect(r.ids).not.toContain('G2-2');
+  });
+  it('舊的共同卷裡單獨出現的「承上題」會被換掉', () => {
+    const g = grp('G3', 2);
+    const bank = [...g, ...Array.from({ length: 12 }, (_, i) => Q({ stage: 'L3', concept: 'C' + i }))];
+    const byId = Object.fromEntries(bank.map(q => [q.id, q]));
+    const old = ['G3-2', ...bank.slice(2, 11).map(q => q.id)];
+    const r = commonPaper(bank, byId, '0402', 'L3', 10, old);
+    expect(r.changed).toBe(true);
+    expect(!r.ids.includes('G3-2') || r.ids.includes('G3-1')).toBe(true);
+  });
+});
+
+// 稽核報告 CTRL-02：詳解的選項代號跟著洗牌
+describe('詳解選項代號', () => {
+  it('括號裡的代號換成畫面上的位置；沒括號的標記不動', () => {
+    const q = Q({ answer: 'C', explanation: '只有(C)形成通路，（A）錯；A 球帶正電' });
+    // 畫面第 0 個放原本 C、第 1 個放 A、第 2 個放 B、第 3 個放 D
+    expect(remapLetters(q.explanation, q, [2, 0, 1, 3])).toBe('只有(A)形成通路，（B）錯；A 球帶正電');
+    expect(remapLetters(q.explanation, q, [0, 1, 2, 3])).toBe(q.explanation);
   });
 });

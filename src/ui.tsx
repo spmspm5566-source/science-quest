@@ -231,14 +231,27 @@ export function UiProvider({ children }: { children: ReactNode }) {
 
 // ---------- 圖片 ----------
 /** names＝題庫圖片檔名；map＝檔名 → 網址（伺服器給的短期網址） */
-export function Imgs({ names, map, className }: { names?: string[]; map?: Record<string, string>; className?: string }) {
+/**
+ * 題目圖。inChoice＝放在選項按鈕裡：點圖＝選這個選項（稽核 CTRL-06：點圖會放大、沒選到），右上角 🔍 才放大。
+ * 圖還沒載入時先佔一塊灰底，不會縮成一條細線（稽核 VIS-04）。
+ */
+export function Imgs({ names, map, className, inChoice }: { names?: string[]; map?: Record<string, string>; className?: string; inChoice?: boolean }) {
   const { zoom } = useUi();
   if (!names?.length) return null;
+  const cls = 'max-h-60 min-h-10 min-w-16 max-w-full rounded-lg border border-line bg-slate-50';
   return (
     <span className={cx('flex flex-wrap gap-2', className)}>
       {names.map(n => map?.[n]
-        ? <img key={n} src={map[n]} alt="" onClick={e => { e.stopPropagation(); e.preventDefault(); zoom(map[n]); }}
-            className="max-h-60 min-h-10 max-w-full cursor-zoom-in rounded-lg border border-line bg-white" />
+        ? inChoice
+          ? <span key={n} className="relative inline-block max-w-full">
+              <img src={map[n]} alt="" className={cls} />
+              <span role="button" tabIndex={0} aria-label="放大圖片" title="放大圖片"
+                onClick={e => { e.stopPropagation(); e.preventDefault(); zoom(map[n]); }}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); zoom(map[n]); } }}
+                className="absolute right-1 top-1 grid h-8 w-8 cursor-zoom-in place-items-center rounded-full bg-white/90 text-sm shadow">🔍</span>
+            </span>
+          : <img key={n} src={map[n]} alt="" onClick={e => { e.stopPropagation(); e.preventDefault(); zoom(map[n]); }}
+            className={cx(cls, 'cursor-zoom-in')} />
         : <span key={n} className="text-sm text-muted">［圖片 {n} 尚未上傳］</span>)}
     </span>
   );
@@ -249,7 +262,7 @@ export function Figs({ urls }: { urls?: string[] }) {
   if (!urls?.length) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-2">
-      {urls.map(u => <img key={u} src={u} alt="" onClick={() => zoom(u)} className="max-h-80 max-w-full cursor-zoom-in rounded-lg border border-line bg-white" />)}
+      {urls.map(u => <img key={u} src={u} alt="" onClick={() => zoom(u)} className="max-h-80 min-h-10 min-w-16 max-w-full cursor-zoom-in rounded-lg border border-line bg-slate-50" />)}
     </div>
   );
 }

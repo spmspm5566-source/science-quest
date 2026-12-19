@@ -93,7 +93,13 @@ function Tile({ unit, s, eighthSkip, onStart, onRecite }: { unit: string; s: Sta
       <Btn onClick={() => go()}>{s.inProgress ? '繼續背誦考試' : s.status === '已過關' ? '↻ 再考一次（練習）' : s.status === '可作答' ? '開始背誦考試' : '補考'}</Btn>
     </div>
   );
-  else if (s.inProgress) btn = <Btn onClick={() => go()}>{KN[s.activeKind] || '繼續作答'}</Btn>;
+  else if (s.inProgress) btn = (
+    <div className="flex flex-col gap-1.5">
+      <Btn onClick={() => go()}>{KN[s.activeKind] || '繼續作答'}</Btn>
+      {/* 一關同時只能有一份卷：有未交的重複練習時，告訴學生錯題加強還在（稽核 CTRL-11） */}
+      {s.status === '已過關' && s.activeKind !== 'wrong' && s.wrongCount > 0 && <Muted className="text-center text-xs">交卷後可以做 🎯 錯題加強（{s.wrongCount} 題）</Muted>}
+    </div>
+  );
   else if (s.prep && !(s.homeBlocked && s.status !== '未解鎖')) btn = <Btn onClick={() => go()}>✏️ 練習（不計分）</Btn>;
   else if (s.homeBlocked && s.status !== '未解鎖') btn = <Btn disabled>🏠 老師上完這個單元後才能在家寫</Btn>;
   else if (s.status === '可作答') btn = <Btn onClick={() => go()}>開始作答</Btn>;

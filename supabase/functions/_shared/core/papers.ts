@@ -10,11 +10,36 @@ import type { WrongItem } from './wrong.ts';
 export const OLD_MAX = 2;
 export const isOld = (q: Question) => q.types.includes('舊課綱');
 
+// ---------- 題組（稽核 CTRL-03：「承上題」不能單獨出現、題組不能被打散） ----------
+/** 題目要接著前面的題目才看得懂：題幹開頭是「承上題」「承(1)題」 */
+export const dependsOnPrev = (q: Question) => /^\s*[（(]?\s*承/.test(q.stem);
+/** 題組內的順序：ID 最後一段數字（0703H-191-2 → 2） */
+const seqOf = (q: Question) => { const m = q.id.match(/-(\d+)$/); return m ? Number(m[1]) : 0; };
+
+/**
+ * 洗牌但同題組的題目排在一起、依原本順序（題組整組和其他題一起洗）。
+ */
+export function orderPaper(ids: string[], byId: Record<string, Question>): string[] {
+  const blocks: Record<string, string[]> = {};
+  const order: string[] = [];
+  ids.forEach(id => {
+    const g = byId[id]?.groupId;
+    const k = g ? 'g:' + g : 'q:' + id;
+    if (!blocks[k]) { blocks[k] = []; order.push(k); }
+    blocks[k].push(id);
+  });
+  return shuffle(order).flatMap(k => blocks[k].slice().sort((a, b) => seqOf(byId[a]) - seqOf(byId[b])));
+}
+
 /** 已選的題目與用過的同題群組 */
 export class Picker {
   chosen: string[] = [];
   usedDup: Record<string, boolean> = {};
   old = 0;
+  /** 找題組前面題目用的題目表（各次 balanced 的候選題都會加進來） */
+  private known: Record<string, Question> = {};
+  constructor(pool: Question[] = []) { this.learn(pool); }
+  private learn(qs: Question[]) { qs.forEach(q => { this.known[q.id] = q; }); }
   can(q: Question | undefined): boolean {
     return !!q && !this.chosen.includes(q.id) && !(q.dupGroup && this.usedDup[q.dupGroup])
       && !(isOld(q) && this.old >= OLD_MAX);
@@ -23,8 +48,27 @@ export class Picker {
     this.chosen.push(q.id); if (q.dupGroup) this.usedDup[q.dupGroup] = true;
     if (isOld(q)) this.old++;
   }
+  /** 「承上題」要先有的同題組前面題目；前面的題目不在這一關（題組跨關卡）時回傳 null＝不能出 */
+  prereqs(q: Question): Question[] | null {
+    if (!dependsOnPrev(q)) return [];
+    if (!q.groupId) return null;
+    const before = Object.values(this.known).filter(x => x.groupId === q.groupId && seqOf(x) < seqOf(q));
+    return before.length ? before.sort((a, b) => seqOf(a) - seqOf(b)) : null;
+  }
+  /** 連同題組前面的題目一起選；放不下（超過 max 題）或前面的題目不能出就不選。回傳有沒有選到 */
+  takeWith(q: Question | undefined, max = Infinity): boolean {
+    if (!q || !this.can(q)) return false;
+    const pre = this.prereqs(q);
+    if (!pre) return false;
+    const need = pre.filter(x => !this.chosen.includes(x.id));
+    if (need.some(x => !this.can(x) || this.prereqs(x) === null) || this.chosen.length + need.length + 1 > max) return false;
+    need.forEach(x => this.take(x));
+    this.take(q);
+    return true;
+  }
   /** 依觀念輪流抽題，直到總數 n；大單元複習的引用題先依原單元（節）輪流，各節平均 */
   balanced(candidates: Question[], n: number) {
+    this.learn(candidates);
     const byConcept: Record<string, Question[]> = {};
     shuffle(candidates).forEach(q => { (byConcept[(q.origUnit || '') + '|' + q.concept] ||= []).push(q); });
     const keys = interleave(shuffle(Object.keys(byConcept)));
@@ -35,7 +79,7 @@ export class Picker {
         if (this.chosen.length >= n) break;
         while (byConcept[k].length) {
           const q = byConcept[k].shift()!;
-          if (this.can(q)) { this.take(q); progress = true; break; }
+          if (this.takeWith(q, n)) { progress = true; break; }
         }
       }
     }
@@ -61,12 +105,15 @@ export function commonPaper(bank: Question[], byId: Record<string, Question>, un
   existing: string[] | null): { ids: string[]; changed: boolean } {
   if (existing) {
     const ids = existing.filter(id => byId[id]);
-    const keep = ids.filter(id => autoOK(byId[id]) && byId[id].stage === stage);
+    const pl = pool(bank, unit, stage), chk = new Picker(pl);
+    // 「承上題」的前面題目也要在卷裡（舊卷可能單獨出現，稽核 CTRL-03）
+    const withPre = (id: string) => { const pre = chk.prereqs(byId[id]); return !!pre && pre.every(x => ids.includes(x.id)); };
+    const keep = ids.filter(id => autoOK(byId[id]) && byId[id].stage === stage && withPre(id));
     if (ids.length && keep.length === ids.length) return { ids, changed: false };
     if (keep.length < ids.length) {
-      const p = new Picker();
+      const p = new Picker(pl);
       keep.forEach(id => p.take(byId[id]));
-      p.balanced(pool(bank, unit, stage), ids.length);
+      p.balanced(pl, ids.length);
       if (p.chosen.length) return { ids: p.chosen, changed: true };
     }
   }
@@ -95,8 +142,8 @@ export function retakePaper(bank: Question[], unit: string, stage: Stage, n: num
   const wrong = unique(lastDetail.filter(d => !d.correct).map(d => d.questionId)).filter(id => inPool[id]);
   const seen = unique(mine.map(d => d.questionId));
   const maxWrong = Math.max(1, Math.floor(n * (isNaN(wrongRatio) ? 0.7 : wrongRatio)));
-  const p = new Picker();
-  shuffle(wrong).forEach(id => { if (p.chosen.length < maxWrong && p.can(inPool[id])) p.take(inPool[id]); });
+  const p = new Picker(pl);
+  shuffle(wrong).forEach(id => { if (p.chosen.length < maxWrong) p.takeWith(inPool[id], maxWrong); });
   const wrongConcepts = unique(wrong.map(id => inPool[id].concept));
   const unseen = pl.filter(q => !seen.includes(q.id));
   const extra = sameConceptExtra(p.chosen.length, wrongConcepts.length, n);
@@ -117,8 +164,9 @@ export function wrongPaper(bank: Question[], byId: Record<string, Question>, uni
   const byW: Record<number, string[]> = {};
   info.forEach(x => (byW[x.w] ||= []).push(x.id));
   const wrong = Object.keys(byW).map(Number).sort((a, b) => b - a).flatMap(w => shuffle(byW[w])).slice(0, WRONG_MAX);
-  const p = new Picker(), gen: Record<string, Question> = {};
-  wrong.forEach(id => { if (p.can(byId[id])) p.take(byId[id]); });
+  const p = new Picker(pl), gen: Record<string, Question> = {};
+  // 「承上題」連同前面題目一起出；前面題目在別關（題組跨關卡）就單獨出，免得錯題永遠消不掉
+  wrong.forEach(id => { if (!p.takeWith(byId[id]) && p.can(byId[id])) p.take(byId[id]); });
   const addGen = (t: Template) => { const g = genFromTemplate(t, unit, stage); gen[g.id] = g; p.chosen.push(g.id); };
   wrong.forEach(id => {
     const q = byId[id];
@@ -128,7 +176,7 @@ export function wrongPaper(bank: Question[], byId: Record<string, Question>, uni
     const same = shuffle(pl.filter(x => x.concept === q.concept))
       .map(x => ({ x, k: x.types.some(tp => q.types.includes(tp)) ? 0 : 1 }))
       .sort((a, b) => a.k - b.k).map(o => o.x);
-    same.forEach(x => { if (need > 0 && p.can(x)) { p.take(x); need--; } });
+    same.forEach(x => { if (need > 0 && p.takeWith(x)) need--; });
     while (need > 0 && tpls.length) { addGen(pick(tpls)); need--; }
   });
   return { ids: p.chosen, gen };
@@ -159,15 +207,15 @@ export function reviewShares(wrongCounts: number[], n: number): number[] {
  * 錯題多的組分到較多題；組內先放錯題（最多占該組一半），其餘依觀念輪流抽，最後補滿 n 題。
  */
 export function reviewPaper(bank: Question[], pairs: [string, Stage][], n: number, wrong: string[][] = []): string[] {
-  const p = new Picker();
   const pools = pairs.map(([u, st]) => pool(bank, u, st));
+  const p = new Picker(pools.flat());
   const shares = reviewShares(pairs.map((_, i) => (wrong[i] || []).length), n);
   pools.forEach((pl, i) => {
     const target = p.chosen.length + shares[i];
     const inPool: Record<string, Question> = {};
     pl.forEach(q => { inPool[q.id] = q; });
     const maxWrong = p.chosen.length + Math.ceil(shares[i] / 2);
-    (wrong[i] || []).forEach(id => { if (p.chosen.length < maxWrong && p.can(inPool[id])) p.take(inPool[id]); });
+    (wrong[i] || []).forEach(id => { if (p.chosen.length < maxWrong) p.takeWith(inPool[id], maxWrong); });
     p.balanced(pl, target);
   });
   p.balanced(pools.flat(), n);

@@ -46,6 +46,7 @@ export interface Question {
   stemImages: string[];
   groupText: string;
   groupImages: string[];
+  groupId?: string;          // 題組 ID：同題組的題目一起出、依序排（「承上題」不會單獨出現）
   options: QOption[];        // 單選題選項；詞庫題＝指定干擾詞
   answer: string;            // 單選＝A～D；數字＝數值；詞庫／簡答＝各格用「；」分隔；背誦格＝可接受的寫法用 | 分隔
   tolerance: number;

@@ -260,6 +260,8 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     const row = g.rows.find((x: any) => x.seat === '8');
     expect(row.cscores['0702']).toBe(70);
     expect(row.cdetail['0702']).toMatch(/補考/);
+    // 稽核 CTRL-01：背誦格不混進綜合複習（只過了背誦 → 還沒有可複習的階段）
+    expect(await err(s8, 'review', { units: ['0702'], stage: '全部', n: 10 })).toMatch(/還沒有已過關/);
   });
 
   it('校外測試帳號：沒加入不能登入；加入後只能選測試座號；移除後不能登入、座號解除', async () => {
@@ -306,6 +308,18 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     const rec = await ok(s1, 'records');
     expect(rec.attempts.map((a: any) => a.kind)).toEqual(['A', 'practice', 'A', 'review']);
     expect(rec.stageAvg.length).toBeGreaterThan(0);
+    // 稽核 CTRL-02：結果頁的錯題帶選項（含圖）、你選的和正解位置；詳解代號跟著洗牌
+    const p2 = await ok(s1, 'review', { units: ['0401'], stage: '全部', n: 10 });
+    const r2 = await ok(s1, 'submit', { attemptId: p2.attemptId, answers: {} });
+    const singles = r2.wrong.filter((w: any) => bank[w.qid].form === 'single');
+    expect(singles.length).toBeGreaterThan(0);
+    singles.forEach((w: any) => {
+      expect(w.options.length).toBeGreaterThanOrEqual(2);
+      expect(w.rightPos).toBeGreaterThanOrEqual(0);
+      expect(w.yourPos).toBe(-1);
+      expect(w.rightAnswer.startsWith('(' + 'ABCD'[w.rightPos] + ')')).toBe(true);
+    });
+    expect(r2.images).toBeTypeOf('object');
   });
 
   it('老師可以冒用學生身分測試', async () => {

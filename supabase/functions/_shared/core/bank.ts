@@ -74,7 +74,7 @@ export function expandReviews(bank: Question[], reviews: ReviewUnit[]): Question
     const st = REVIEW_FROM[q.stage];
     if (q.unit !== m || !st || !autoOK(q) || byId[r.code + REVIEW_SEP + q.id]) return;
     out.push({ ...q, id: r.code + REVIEW_SEP + q.id, unit: r.code, stage: st, stage0: q.stage, orig: q.id, origUnit: m,
-      dupGroup: q.dupGroup ? r.code + ':' + q.dupGroup : '' });
+      dupGroup: q.dupGroup ? r.code + ':' + q.dupGroup : '', groupId: q.groupId ? r.code + ':' + q.groupId : '' });
   })));
   return out;
 }

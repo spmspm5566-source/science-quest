@@ -15,8 +15,10 @@ const KIND_NOTE: Record<string, string> = {
 };
 
 type Ans = Record<string, unknown>;
+/** 詞庫題要每一格都填才算已作答（稽核 CTRL-09） */
 const isAnswered = (it: PaperItem, v: unknown) =>
-  it.form === 'word_bank' ? Array.isArray(v) && v.some(Boolean) : v !== undefined && v !== null && String(v).trim() !== '';
+  it.form === 'word_bank' ? Array.isArray(v) && v.length >= (it.segs?.length || 1) - 1 && v.every(x => String(x ?? '').trim() !== '')
+    : v !== undefined && v !== null && String(v).trim() !== '';
 
 export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: SubmitResult) => void; onLeave: () => void }) {
   const { ask, toast } = useUi();
@@ -27,7 +29,8 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
   const [busy, setBusy] = useState(false);
   useEffect(() => { localStorage.setItem(store, JSON.stringify(ans)); }, [ans, store]);
   const set = (qid: string, v: unknown) => setAns(a => ({ ...a, [qid]: v }));
-  const done = paper.items.filter(it => isAnswered(it, ans[it.qid])).length;
+  // 看過答案／提示的題目已經不計分，也算處理完（稽核 CTRL-08）
+  const done = paper.items.filter(it => revealed[it.qid] || isAnswered(it, ans[it.qid])).length;
   const total = paper.items.length;
 
   const reveal = async (it: PaperItem) => {
@@ -105,10 +108,13 @@ function SubmitModal({ busy, onClose, onSubmit }: { busy: boolean; onClose: () =
   );
 }
 
-function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, onReveal }: {
+function Item({ no, it, images, value, onChange: change, revealed, canReveal, canHint, onReveal }: {
   no: number; it: PaperItem; images: Record<string, string>; value: unknown; onChange: (v: unknown) => void;
   revealed?: RevealInfo; canReveal: boolean; canHint: boolean; onReveal: () => void;
 }) {
+  // 看過答案後這題不計分：鎖住作答，避免以為改了答案還會算分（稽核 CTRL-08）
+  const locked = !!revealed && !revealed.hint;
+  const onChange = (v: unknown) => { if (!locked) change(v); };
   return (
     <div className="border-t border-line pt-4 mt-4 first:mt-0 first:border-0 first:pt-0">
       {(it.groupText || it.groupImgs?.length) ? (
@@ -125,10 +131,10 @@ function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, o
           {it.options.map((o, i) => {
             const on = value === i;
             return (
-              <button key={i} type="button" onClick={() => onChange(i)}
-                className={cx('flex min-h-12 items-start gap-3 rounded-xl border-2 p-3 text-left leading-relaxed', on ? 'border-brand bg-brand-soft' : 'border-line hover:bg-slate-50')}>
+              <button key={i} type="button" onClick={() => onChange(i)} disabled={locked}
+                className={cx('flex min-h-12 items-start gap-3 rounded-xl border-2 p-3 text-left leading-relaxed', on ? 'border-brand bg-brand-soft' : 'border-line', locked ? 'cursor-not-allowed opacity-60' : !on && 'hover:bg-slate-50')}>
                 <span className={cx('grid h-7 w-7 flex-none place-items-center rounded-full border-2 text-sm font-bold', on ? 'border-brand bg-brand text-white' : 'border-slate-300')}>{LETTERS[i]}</span>
-                <span className="min-w-0 flex-1"><Rich text={o.text} /><Imgs names={o.imgs} map={images} className="mt-1" /></span>
+                <span className="min-w-0 flex-1"><Rich text={o.text} /><Imgs names={o.imgs} map={images} className="mt-1" inChoice /></span>
               </button>
             );
           })}
@@ -136,10 +142,10 @@ function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, o
       )}
       {it.form === 'numeric' && (
         <div className="mt-2 flex items-center gap-2">
-          <Input inputMode="decimal" className="max-w-56" placeholder="填數字" value={String(value ?? '')} onChange={e => onChange(e.target.value)} />
+          <Input inputMode="decimal" className="max-w-56" placeholder="填數字" value={String(value ?? '')} disabled={locked} onChange={e => onChange(e.target.value)} />
         </div>
       )}
-      {it.form === 'short' && <Input className="mt-2" placeholder="填答案" value={String(value ?? '')} onChange={e => onChange(e.target.value)} />}
+      {it.form === 'short' && <Input className="mt-2" placeholder="填答案" value={String(value ?? '')} disabled={locked} onChange={e => onChange(e.target.value)} />}
       <div className="mt-2">
         {revealed ? <RevealBox r={revealed} />
           : (canReveal || canHint) && <Btn small kind="plain" onClick={onReveal}>{canReveal ? '看答案（這題不計分）' : '💡 看提示（這題不計分）'}</Btn>}
@@ -148,7 +154,7 @@ function Item({ no, it, images, value, onChange, revealed, canReveal, canHint, o
   );
 }
 
-/** 詞庫填空：點空格選位置，再點下面的詞；點已填的空格可以清除 */
+/** 詞庫填空：點空格選位置，再點下面的詞；點一下已填的空格就清除（稽核 CTRL-09） */
 function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onChange: (v: unknown) => void }) {
   const segs = it.segs || [it.stem];
   const n = segs.length - 1;
@@ -163,7 +169,7 @@ function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onCh
     setCur(next >= 0 ? next : arr.findIndex(x => !x));
   };
   const tapBlank = (i: number) => {
-    if (cur === i && arr[i]) { arr[i] = ''; onChange(arr); }
+    if (arr[i]) { arr[i] = ''; onChange(arr); }
     setCur(i);
   };
   return <>
@@ -172,7 +178,7 @@ function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onCh
         <button type="button" onClick={() => tapBlank(i)}
           className={cx('mx-1 my-0.5 inline-block min-w-[4.5em] rounded-md border-b-[3px] border-st-ready bg-blue-50 px-2.5 text-center font-bold text-brand',
             !arr[i] && 'font-normal text-slate-400', cur === i && 'outline outline-[3px] outline-amber-400')}>
-          {arr[i] || `（${i + 1}）`}
+          {arr[i] ? <>{arr[i]}<span className="ml-1 text-xs font-normal text-slate-400" aria-label="點一下清除">✕</span></> : `（${i + 1}）`}
         </button>
       )}</span>
     ))}
@@ -254,6 +260,24 @@ function DisputeBtn({ attemptId, qid, stem, rightAnswer }: { attemptId: string; 
   </>;
 }
 
+/** 結果頁的選項（含圖片選項）：標出你選的和正確答案（稽核 CTRL-02） */
+function ResultOptions({ w, images }: { w: SubmitResult['wrong'][number]; images?: Record<string, string> }) {
+  return (
+    <div className="mt-2 grid gap-1.5">
+      {w.options!.map((o, i) => {
+        const right = i === w.rightPos, mine = i === w.yourPos && !w.revealed;
+        return (
+          <div key={i} className={cx('flex items-start gap-2 rounded-lg border-2 px-2.5 py-1.5 text-[15px]', right ? 'border-st-pass bg-green-50' : mine ? 'border-bad bg-red-50' : 'border-line bg-white')}>
+            <span className={cx('grid h-6 w-6 flex-none place-items-center rounded-full border-2 text-xs font-bold', right ? 'border-st-pass bg-st-pass text-white' : mine ? 'border-bad bg-bad text-white' : 'border-slate-300')}>{LETTERS[i]}</span>
+            <span className="min-w-0 flex-1"><Rich text={o.text} /><Imgs names={o.imgs} map={images} className="mt-1" /></span>
+            {right ? <span className="flex-none text-sm font-bold text-st-pass">✔ 正確答案</span> : mine ? <span className="flex-none text-sm font-bold text-bad">你選的</span> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => void; onAgain: () => void }) {
   const again = r.kind !== 'review' && (r.practice || r.status === '可再作答' || r.status === '待獨立作答');
   const w = r.stage === 'L0' ? '格' : '題';
@@ -273,8 +297,10 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
       <Card title={r.stage === 'L0' ? `寫錯或沒寫的格子（${r.wrong.length} 格），補考前回「背誦內容」再背一次` : `需要再想一想的題目（${r.wrong.length} 題）`}>
         {r.wrong.map(w => (
           <div key={w.qid} className="my-3 rounded-r-xl border-l-4 border-bad bg-red-50/40 px-3 py-2 leading-relaxed">
-            {w.groupText && <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]"><Rich text={w.groupText} /></div>}
+            {(w.groupText || w.groupImgs?.length) ? <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]"><Rich text={w.groupText} /><Imgs names={w.groupImgs} map={r.images} className="mt-1" /></div> : null}
             <div className="stem">{w.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-xs font-bold text-amber-800">{w.src}</span>}<Rich text={w.stem} /></div>
+            <Imgs names={w.stemImgs} map={r.images} className="mt-1" />
+            {w.options?.length ? <ResultOptions w={w} images={r.images} /> : null}
             <div className="mt-1">你的答案：<span className="text-bad">{w.yourAnswer}</span></div>
             <div>正確答案：<b className="text-st-pass">{w.rightAnswer}</b></div>
             {w.misconception && (

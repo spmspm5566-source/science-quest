@@ -43,11 +43,14 @@ const BANK_TTL = 5 * 60_000;
 let bankCache: { at: number; data: BankData; prepared: Record<string, { bank: Question[]; byId: Record<string, Question> }> } | null = null;
 export function dropBankCache() { bankCache = null; }
 
+/** 轉檔殘留的「[IMG:image186.jpg]」文字標籤（圖已放在 *_images 欄位）：顯示時拿掉（稽核 VIS-03） */
+const stripImgTags = (s: unknown) => String(s ?? '').replace(/\s*\[IMG:[^\]]*\]\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
+
 export function rowToQuestion(r: Row): Question {
   return {
-    id: r.id, unit: r.unit, stage: r.stage, form: r.form, types: r.types || [], concept: r.concept || '', stem: r.stem || '',
-    stemImages: r.stem_images || [], groupText: r.group_text || '', groupImages: r.group_images || [], options: r.options || [],
-    answer: r.answer || '', tolerance: Number(r.tolerance) || 0, explanation: r.explanation || '', explanationImages: r.explanation_images || [],
+    id: r.id, unit: r.unit, stage: r.stage, form: r.form, types: r.types || [], concept: r.concept || '', stem: stripImgTags(r.stem),
+    stemImages: r.stem_images || [], groupText: stripImgTags(r.group_text), groupImages: r.group_images || [], groupId: r.group_id || '', options: r.options || [],
+    answer: r.answer || '', tolerance: Number(r.tolerance) || 0, explanation: stripImgTags(r.explanation), explanationImages: r.explanation_images || [],
     dupGroup: r.dup_group || '', autoPaper: !!r.auto_paper, sourceType: r.source_type || '', sourceName: r.source_name || '',
     year: r.year || '', adapted: !!r.adapted, note: r.note || '', concepts: r.concepts?.length ? r.concepts : undefined,
   };

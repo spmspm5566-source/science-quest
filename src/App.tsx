@@ -98,7 +98,7 @@ function Main({ email, onLogout }: { email: string; onLogout: () => void }) {
   if (!st || st.needGroup) {
     return <Shell who={who} right={right} banner={banner || gb}><Onboard init={d} reload={init.reload} />{!st && !d.bind && !d.pending && !d.graduated && <Muted>（沒有可以顯示的畫面）</Muted>}</Shell>;
   }
-  return <StudentApp init={d} reload={init.reload} shell={(tabs, body) => <Shell who={who} right={right} tabs={tabs} banner={banner || gb}>{body}</Shell>} />;
+  return <StudentApp init={d} reload={init.reload} refreshing={init.loading} shell={(tabs, body) => <Shell who={who} right={right} tabs={tabs} banner={banner || gb}>{body}</Shell>} />;
 }
 
 /** 校外測試須知：勾選同意後才能使用（同意時間、版本記在伺服器） */
