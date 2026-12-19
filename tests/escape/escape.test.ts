@@ -1,0 +1,212 @@
+// 密室逃脫 API（functions/escape）完整流程：身分、場次、抽題、伺服器判分、提示、接線關、計時、進度。
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { S1, S2, S3, TEACHER, UNBOUND, setup } from './harness.ts';
+import { CATALOG, inputSpec, levelPool } from '../../supabase/functions/escape/levels.ts';
+import { rowToQuestion } from '../../supabase/functions/api/context.ts';
+
+vi.setConfig({ testTimeout: 30_000 });   // 每個案例都重建 PGlite
+
+type T = Awaited<ReturnType<typeof setup>>;
+const LV = [{ id: 'elec-quiz', units: ['0402'], stages: ['L1', 'L2'], n: 4 }, { id: 'elec-circuit' }];
+
+async function newSession(t: T, extra: Record<string, unknown> = {}) {
+  const id = await t.ok(TEACHER, 'saveSession', { session: { code: '1221-901', title: '電學複習', cls: '901', settings: { minutes: 30, penalty: 30 }, levels: LV, ...extra } });
+  return id as string;
+}
+
+/** 答完目前這題（right＝答對） */
+async function answerCurrent(t: T, email: string, teamId: string, right: boolean, extra: Record<string, unknown> = {}) {
+  const q = await t.ok(email, 'question', { teamId });
+  const answer = await t.answerFor(teamId, q.qid, right);
+  return { q, r: await t.ok(email, 'answer', { teamId, qid: q.qid, answer, ...extra }) };
+}
+
+describe('身分與場次', () => {
+  it('未綁定、校外、學生不能用老師功能', async () => {
+    const t = await setup();
+    await newSession(t);
+    expect(await t.err(UNBOUND, 'join', { code: '1221-901', team: 'A' })).toContain('闖關系統');
+    expect(await t.err('a@gmail.com', 'init')).toContain('不是學校帳號');
+    expect(await t.err(S1, 'catalog')).toContain('只有老師');
+    expect((await t.ok(S1, 'init')).me.student).toMatchObject({ cls: '901', seat: '1' });
+  });
+
+  it('關卡庫只算可用的題目；題數超過可用題數不能存', async () => {
+    const t = await setup();
+    const c = await t.ok(TEACHER, 'catalog');
+    // 0402：L1 兩題單選（簡答不算）、L2 一題單選＋一題數值（題組不算）、L4 一題
+    expect(c.units.find((u: any) => u.code === '0402').counts).toEqual({ L1: 2, L2: 2, L4: 1 });
+    expect(c.units.find((u: any) => u.code === '0401').counts).toEqual({ L1: 1 });   // 停用的不算
+    expect(c.levels.map((l: any) => l.id)).toContain('elec-circuit');
+    expect(await t.err(TEACHER, 'saveSession', { session: { code: 'x1', levels: [{ id: 'elec-quiz', units: ['0402'], stages: ['L1'], n: 5 }] } })).toContain('只有 2 題');
+    expect(await t.err(TEACHER, 'saveSession', { session: { code: 'x1', levels: [{ id: 'nope' }] } })).toContain('不認得');
+    await newSession(t);
+    expect(await t.err(TEACHER, 'saveSession', { session: { code: '1221-901', levels: LV } })).toContain('已經用過');
+    expect(await t.ok(TEACHER, 'listSessions')).toHaveLength(1);
+  });
+
+  it('別班、已結束的場次不能加入', async () => {
+    const t = await setup();
+    const id = await newSession(t);
+    expect(await t.err(S3, 'join', { code: '1221-901', team: 'A' })).toContain('901 班');
+    expect(await t.err(S1, 'join', { code: 'nope', team: 'A' })).toContain('找不到場次');
+    await t.ok(TEACHER, 'setSessionStatus', { id, status: 'closed' });
+    expect(await t.err(S1, 'join', { code: '1221-901', team: 'A' })).toContain('已經結束');
+  });
+});
+
+describe('闖關流程', () => {
+  it('同組兩台平板、伺服器判分、扣時、提示、過關碎片、接線關、完成', async () => {
+    const t = await setup();
+    const sid = await newSession(t);
+    const j = await t.ok(S1, 'join', { code: '1221-901', mode: 'group', team: '第1組' });
+    expect(j.resumed).toBe(false);
+    expect(j.levels.map((l: any) => [l.id, l.size, l.fragment])).toEqual([['elec-quiz', 4, undefined], ['elec-circuit', 3, undefined]]);
+    const teamId = j.team.id;
+    const j2 = await t.ok(S2, 'join', { code: '1221-901', mode: 'group', team: '第1組' });
+    expect(j2).toMatchObject({ resumed: true, team: { id: teamId } });
+
+    // 題目不含正解；選項 4 個；圖片換成短期網址
+    const q = await t.ok(S1, 'question', { teamId });
+    expect(JSON.stringify(q)).not.toMatch(/"answer"|explanation|misconception/);
+    expect(q.total).toBe(4);
+    if (q.qid === '0402-001') expect(q.stemImages[0]).toMatch(/^https:\/\/img\.test\//);
+
+    // 答錯：扣 30 秒、不加分、不給正解
+    const end0 = j.team.endsAt;
+    const bad = await answerCurrent(t, S1, teamId, false);
+    expect(bad.r).toMatchObject({ correct: false, penalty: 30 });
+    expect(bad.r.endsAt).toBe(end0 - 30_000);
+    expect(JSON.stringify(bad.r)).not.toMatch(/explanation/);
+
+    // 提示：扣一半（15 秒）只扣一次
+    const h1 = await t.ok(S2, 'hint', { teamId });
+    const h2 = await t.ok(S2, 'hint', { teamId });
+    expect(h1.endsAt).toBe(end0 - 45_000);
+    expect(h2.endsAt).toBe(end0 - 45_000);
+
+    // 答對：答錯過一次 → 75 分，給詳解
+    const good = await answerCurrent(t, S2, teamId, true);
+    expect(good.r).toMatchObject({ correct: true, gained: 75, score: 75, qi: 1 });
+    expect(typeof good.r.explanation).toBe('string');
+    // 另一台平板還拿著上一題：拒絕
+    expect(await t.err(S1, 'answer', { teamId, qid: good.q.qid, answer: 0 })).toContain('隊友');
+
+    // 做完剩下 3 題 → 過關拿到碎片
+    let last: any;
+    for (let i = 0; i < 3; i++) last = (await answerCurrent(t, S1, teamId, true)).r;
+    expect(last.cleared).toEqual({ fragment: '52' });
+    expect(last).toMatchObject({ li: 1, qi: 0, score: 375 });
+    const st = await t.ok(S1, 'state', { teamId });
+    expect(st.levels[0].fragment).toBe('52');
+    expect(st.levels[1].fragment).toBeUndefined();
+
+    // 接線關（學生端判定）：任務順序要對
+    expect(await t.err(S1, 'question', { teamId })).toContain('不是題目關');
+    expect(await t.err(S1, 'circuit', { teamId, taskId: 'E-C2', correct: true })).toContain('隊友');
+    const c1 = await t.ok(S1, 'circuit', { teamId, taskId: 'E-C1', correct: false, answer: 'B+-L1.a' });
+    expect(c1.correct).toBe(false);
+    expect((await t.ok(S1, 'circuit', { teamId, taskId: 'E-C1', correct: true })).gained).toBe(120);
+    await t.ok(S1, 'circuit', { teamId, taskId: 'E-C2', correct: true });
+    const fin = await t.ok(S1, 'circuit', { teamId, taskId: 'E-C3', correct: true });
+    expect(fin).toMatchObject({ status: 'finish', cleared: { fragment: '730' } });
+    expect((await t.ok(S1, 'state', { teamId })).team.frags).toEqual(['52', '730']);
+    expect(await t.err(S1, 'circuit', { teamId, taskId: 'E-C3', correct: true })).toContain('完成');
+
+    // 老師進度與錯題分析
+    const p = await t.ok(TEACHER, 'progress', { id: sid });
+    expect(p.teams).toHaveLength(1);
+    expect(p.teams[0]).toMatchObject({ name: '第1組', status: 'finish', score: 375 + 120 + 150 + 150, attempts: 9, wrong: 2, hints: 1, members: ['陳小明', '林小華'] });
+    const wq = p.questions.find((x: any) => x.qid === bad.q.qid);
+    expect(wq).toMatchObject({ attempts: 2, wrong: 1 });
+    expect(wq.right).toBeTruthy();
+    const evs = await t.db.select('escape_events', { session_id: sid });
+    expect(evs.map(e => e.event).filter(e => e !== 'attempt')).toEqual(['start', 'hint', 'levelClear', 'levelClear', 'finish']);
+  });
+
+  it('提示刪去的是錯誤選項', async () => {
+    const t = await setup();
+    await newSession(t);
+    const { team } = await t.ok(S1, 'join', { code: '1221-901', team: 'A' });
+    const q = await t.ok(S1, 'question', { teamId: team.id });
+    const h = await t.ok(S1, 'hint', { teamId: team.id });
+    if (q.options) {
+      expect(h.remove).toBeGreaterThanOrEqual(0);
+      expect(h.remove).not.toBe(await t.answerFor(team.id, q.qid, true));
+    }
+  });
+
+  it('個人模式用座號姓名當隊名', async () => {
+    const t = await setup();
+    await newSession(t);
+    const j = await t.ok(S1, 'join', { code: '1221-901', mode: 'solo' });
+    expect(j.team).toMatchObject({ name: '901 1號 陳小明', mode: 'solo' });
+  });
+
+  it('輸入制：純數字選項的題目改輸入、數值題一律輸入', async () => {
+    const t = await setup();
+    await newSession(t, { settings: { input: 1 } });
+    const { team } = await t.ok(S1, 'join', { code: '1221-901', team: 'A' });
+    const seen: Record<string, any> = {};
+    for (let i = 0; i < 4; i++) {
+      const q = await t.ok(S1, 'question', { teamId: team.id });
+      seen[q.qid] = q;
+      const answer = q.qid === '0402-002' ? '12' : await t.answerFor(team.id, q.qid, true);
+      expect((await t.ok(S1, 'answer', { teamId: team.id, qid: q.qid, answer })).correct).toBe(true);
+    }
+    expect(seen['0402-002']).toMatchObject({ options: null, input: { unit: 'Ω' } });
+    expect(seen['0402-004']).toMatchObject({ options: null, input: { unit: '' } });
+    expect(seen['0402-001'].options).toHaveLength(4);
+  });
+
+  it('需寫理由', async () => {
+    const t = await setup();
+    await newSession(t, { settings: { reason: 1 } });
+    const { team } = await t.ok(S1, 'join', { code: '1221-901', team: 'A' });
+    const q = await t.ok(S1, 'question', { teamId: team.id });
+    const answer = await t.answerFor(team.id, q.qid, true);
+    expect(await t.err(S1, 'answer', { teamId: team.id, qid: q.qid, answer, reason: '太短' })).toContain('8 個字');
+    const r = await t.ok(S1, 'answer', { teamId: team.id, qid: q.qid, answer, reason: '因為串聯只有一條路徑' });
+    expect(r.correct).toBe(true);
+  });
+
+  it('時間到：狀態改 timeout、不能再作答；不在隊上的人不能讀', async () => {
+    const t = await setup();
+    await newSession(t, { settings: { minutes: 10 } });
+    const { team } = await t.ok(S1, 'join', { code: '1221-901', team: 'A' });
+    expect(await t.err(S2, 'state', { teamId: team.id })).toContain('不在這一隊');
+    t.clock.now += 11 * 60_000;
+    const st = await t.ok(S1, 'state', { teamId: team.id });
+    expect(st.team).toMatchObject({ status: 'timeout', timeLeft: 0 });
+    expect(await t.err(S1, 'question', { teamId: team.id })).toContain('時間到');
+    const evs = await t.db.select('escape_events', { team_id: team.id });
+    expect(evs.filter(e => e.event === 'timeout')).toHaveLength(1);
+  });
+
+  it('老師重設隊伍、刪除場次', async () => {
+    const t = await setup();
+    const sid = await newSession(t);
+    const { team } = await t.ok(S1, 'join', { code: '1221-901', team: 'A' });
+    await t.ok(TEACHER, 'resetTeam', { teamId: team.id });
+    expect((await t.ok(TEACHER, 'progress', { id: sid })).teams).toHaveLength(0);
+    expect((await t.ok(S1, 'join', { code: '1221-901', team: 'A' })).resumed).toBe(false);
+    await t.ok(TEACHER, 'deleteSession', { id: sid });
+    expect(await t.db.select('escape_teams', {})).toHaveLength(0);
+  });
+});
+
+// 真實題庫（專案外，沒有就跳過）：關卡庫每個題目關的預設單元都抽得到足夠題數
+const REAL = path.resolve(import.meta.dirname, '../../../系統/部署資料/新版匯入/questions.json');
+describe.skipIf(!fs.existsSync(REAL))('真實題庫', () => {
+  it('關卡庫的題目關都有足夠題目，輸入制可轉換的題目不少於 0', () => {
+    const bank = JSON.parse(fs.readFileSync(REAL, 'utf8')).filter((q: any) => q.status === 'PUBLISHED').map(rowToQuestion);
+    for (const L of CATALOG.filter(l => l.type === 'quiz')) {
+      const pool = levelPool(bank, L.units!, L.stages!);
+      expect(pool.length, L.id).toBeGreaterThanOrEqual(L.n! * 3);
+    }
+    const elec = levelPool(bank, ['0402', '0403', '0404'], ['L1', 'L2', 'L3']);
+    expect(elec.filter(q => inputSpec(q, true)).length).toBeGreaterThan(0);
+  });
+});

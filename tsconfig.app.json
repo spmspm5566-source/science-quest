@@ -22,6 +22,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "supabase/functions/_shared", "supabase/functions/api", "supabase/functions/lab", "scripts", "tests"],
-  "exclude": ["supabase/functions/api/index.ts", "supabase/functions/lab/index.ts"]
+  "include": ["src", "supabase/functions/_shared", "supabase/functions/api", "supabase/functions/lab", "supabase/functions/escape", "scripts", "tests"],
+  "exclude": ["supabase/functions/api/index.ts", "supabase/functions/lab/index.ts", "supabase/functions/escape/index.ts"]
 }

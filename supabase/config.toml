@@ -8,3 +8,7 @@ verify_jwt = false
 [functions.lab]
 # 實驗評量系統的 API；和 api 一樣自己用 admin.auth.getUser() 驗證登入
 verify_jwt = false
+
+[functions.escape]
+# 密室逃脫（城市大停電）的 API；和 api 一樣自己用 admin.auth.getUser() 驗證登入
+verify_jwt = false

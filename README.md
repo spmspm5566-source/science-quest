@@ -78,6 +78,24 @@ npx supabase secrets set ANTHROPIC_API_KEY=... LAB_RELAY_URL=https://script.goog
 
 測試：`npx vitest run tests/lab`（PGlite＋假中繼站＋假 AI）。
 
+## 密室逃脫 API（supabase/functions/escape）
+
+自然密室逃脫系統「城市大停電」（網頁在 `F:\自然密室逃脫系統`，純 HTML）共用這個 Supabase：讀 `roster`／`org_members`／`guest_testers` 和題庫 `questions`／`units`／`concepts`，只寫自己的 `escape_` 資料表（migration `20261220000000_escape.sql`）。題目關從題庫依單元＋能力層級抽題，伺服器判分，正解不送到平板。
+
+| 檔案 | 內容 |
+|---|---|
+| `index.ts` | 進入點：驗證登入、題目圖片短期網址 |
+| `handler.ts` | 依 action 分派（身分規則用 `_shared/identity.ts`） |
+| `levels.ts` | 關卡庫（劇情、預設題目來源、碎片）、抽題、輸入制、計分 |
+| `play.ts` | 學生：join、state、question、answer、hint、circuit |
+| `teacher.ts` | 老師：catalog、listSessions、saveSession、setSessionStatus、deleteSession、resetTeam、progress |
+
+```
+npx supabase functions deploy escape --project-ref pgwpmbskbrjbibiuaqnd --use-api --yes
+npx vitest run tests/escape
+node scripts/escape-mock.ts F:/自然密室逃脫系統   # 本機假資料：http://localhost:5180/
+```
+
 ## 網頁（src）
 
 | 檔案 | 內容 |
