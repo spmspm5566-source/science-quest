@@ -48,7 +48,7 @@ describe('實驗推論', () => {
     const { t, rf, id } = x;
     await unlock(t, S1, x);
     const [i1, i2, i3, i4] = rf.content.items.map((it: any) => it.id);
-    const call = (picks: any, texts: any = {}, complete = false) => t.call(S1, 'saveReflect', { expId: id, stepId: rf.id, picks, texts, complete });
+    const call = (picks: any, texts: any = {}, complete = false): Promise<any> => t.call(S1, 'saveReflect', { expId: id, stepId: rf.id, picks, texts, complete });
     expect((await call({ [i2]: [0, 1] })).error).toContain('只能選一個');
     expect((await call({ [i3]: [0, 11] })).error).toContain('選了「無明顯誤差」就不能再勾其他選項');
     expect((await call({}, { [i1]: 'x'.repeat(501) })).error).toContain('最多 500 字');
@@ -74,7 +74,7 @@ describe('實驗推論', () => {
     const { t, rf, id } = x;
     await unlock(t, S1, x);
     const [i1, i2, i3, i4] = rf.content.items.map((it: any) => it.id);
-    const ask = (picks: any) => t.call(S1, 'reflectFeedback', { expId: id, stepId: rf.id, picks, texts: { [i4]: '多做幾次' } });
+    const ask = (picks: any): Promise<any> => t.call(S1, 'reflectFeedback', { expId: id, stepId: rf.id, picks, texts: { [i4]: '多做幾次' } });
     t.setAi(() => ({ feedback: '你的圖顯示沙拉油比較陡，推論正確！' }));
     expect((await ask({ [i1]: [0] })).error).toContain('請先完成第 2、3 題');
     const all = { [i1]: [0], [i2]: [0], [i3]: [12] };
@@ -140,7 +140,7 @@ describe('實驗推論', () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ prompt: '可以推論出什麼？', multi: true, options: [{ text: '甘油升溫較快', exclusive: false }, { text: '無法判斷', exclusive: true }] });
     expect(items[0].id).toMatch(/^r[0-9a-z]+$/);
-    const body = t.ai.calls.at(-1);
+    const body = t.ai.calls.at(-1)!;
     expect(body.messages[0].content.at(-1).text).toContain('實驗注意事項');
     expect(await t.err(S1, 'reflectDraft', { exp: e })).toContain('只有老師');
   });

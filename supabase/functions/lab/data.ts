@@ -37,7 +37,7 @@ export function normalizeDataContent(c: Row | undefined, label: string) {
 export function dataState(st: Step, answers: Row) {
   const d = answers?.[keyOf(st.id)];
   const x: number[] = st.content.allowCustomX && Array.isArray(d?.x) && d.x.length ? d.x : st.content.x;
-  const grid = (src: unknown) => st.content.series.map((_: Row, k: number) =>
+  const grid = (src: unknown): (number | null)[][] => st.content.series.map((_: Row, k: number) =>
     x.map((_v, i) => { const v = (src as Row)?.[k]?.[i]; return typeof v === 'number' && isFinite(v) ? v : null; }));
   return { x, values: grid(d?.values), deltas: grid(d?.deltas) };
 }
@@ -63,11 +63,12 @@ export async function saveData(req: Req, me: Me, a: Row) {
   if (st.type !== 'data') fail('步驟類型不正確');
   let x: number[] = st.content.x;
   if (st.content.allowCustomX && Array.isArray(a.x)) {
-    x = a.x.map(num);
-    if (x.length < 2 || x.length > MAX_POINTS) fail('X 軸要 2～' + MAX_POINTS + ' 個點');
-    if (x.some(v => v === null || !isFinite(v))) fail('「' + (st.content.xLabel || 'X 軸') + '」每一格都要填數字');
+    const cx = (a.x as unknown[]).map(num);
+    if (cx.length < 2 || cx.length > MAX_POINTS) fail('X 軸要 2～' + MAX_POINTS + ' 個點');
+    if (cx.some(v => v === null || !isFinite(v))) fail('「' + (st.content.xLabel || 'X 軸') + '」每一格都要填數字');
+    x = cx as number[];
   }
-  const read = (src: unknown, what: string) => st.content.series.map((se: Row, k: number) => x.map((_v, i) => {
+  const read = (src: unknown, what: string): (number | null)[][] => st.content.series.map((se: Row, k: number) => x.map((_v, i) => {
     const v = num((src as Row)?.[k]?.[i]);
     if (v !== null && !isFinite(v)) fail('「' + se.name + '」' + what + '第 ' + (i + 1) + ' 格不是數字');
     return v;

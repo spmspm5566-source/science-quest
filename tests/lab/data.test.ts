@@ -62,7 +62,7 @@ describe('數據紀錄', () => {
     expect(r.data).toMatchObject({ x: [0, 60, 120], values: [[25, 30, 35], [25, 35, 45]] });
     t.setAi(() => ({ items: [1, 2, 3].map(() => ({ name: 'x', result: '正確', comment: '好' })), summary: '', overall: '好', confidence: 0.9 }));
     await t.upload(S1, id, photo.id);
-    const text = t.ai.calls.at(-1).messages[0].content.at(-1).text;
+    const text = t.ai.calls.at(-1)!.messages[0].content.at(-1).text;
     expect(text).toContain('學生在系統輸入的實驗數據');
     expect(text).toContain('加熱時間（秒）：0, 60, 120');
     expect(text).toContain('水（溫度（℃））：25, 30, 35');
@@ -78,7 +78,7 @@ describe('數據紀錄', () => {
     await t.ok(S1, 'saveData', { expId: id, stepId: data.id, values: [W, O], deltas: [dW, dO], complete: true });
     t.setAi(() => ({ items: [1, 2, 3].map(() => ({ name: 'x', result: '正確', comment: '好' })), summary: '', overall: '好', confidence: 0.9 }));
     await t.upload(S1, id, photo.id);
-    expect(t.ai.calls.at(-1).messages[0].content.at(-1).text).toContain('沙拉油（上升溫度（℃），學生自己算）：0, 5, 10, 15, 20, 25');
+    expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('沙拉油（上升溫度（℃），學生自己算）：0, 5, 10, 15, 20, 25');
     const [row] = (await t.ok(TEACHER, 'listUploads', { filter: { expId: id, status: 'all' } })).rows;
     const d = await t.ok(TEACHER, 'getUpload', { uploadId: row.uploadId });
     expect(d.data[0].deltaLabel).toBe('上升溫度（℃）');
