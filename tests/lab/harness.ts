@@ -33,13 +33,13 @@ export function fakeRelay(now: () => number) {
 }
 
 /** 假的 Claude：回傳固定的批改 JSON；把收到的請求記下來 */
-export function fakeAi(reply: () => Row) {
+export function fakeAi(reply: (body: Row) => Row) {
   const calls: Row[] = [];
   const client: AiClient = {
     hasKey: true,
     async create(body) {
       calls.push(body);
-      const r = reply();
+      const r = reply(body);
       if (r instanceof Error) throw r;
       return { model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(r) }], usage: { input_tokens: 1000, output_tokens: 200 } };
     },
@@ -60,8 +60,8 @@ export async function setup() {
   ]);
   const clock = { now: Date.parse('2026-12-21T02:00:00Z') };   // 台灣 10:00
   const relay = fakeRelay(() => clock.now);
-  let aiReply: () => Row = () => ({ items: [], summary: '', overall: '', confidence: 0 });
-  const ai = fakeAi(() => aiReply());
+  let aiReply: (body: Row) => Row = () => ({ items: [], summary: '', overall: '', confidence: 0 });
+  const ai = fakeAi(b => aiReply(b));
   const ctx = () => ({ db, now: clock.now, relay: relay.client, ai: ai.client });
   const call = (email: string, action: string, args: Row = {}, as?: string) => handle(ctx(), email, { action, args, as } as Call);
   const ok = async (email: string, action: string, args: Row = {}, as?: string) => {
@@ -80,5 +80,5 @@ export async function setup() {
     const r = await relay.put(t.ticket, Array.from({ length: n }, (_, i) => ({ mime: 'image/jpeg', data: 'AAAA' + i })));
     return ok(email, 'uploadFinish', { ticket: t.ticket, receipt: r.receipt });
   }
-  return { db, orgId, clock, relay, ai, setAi: (f: () => Row) => { aiReply = f; }, call, ok, err, upload };
+  return { db, orgId, clock, relay, ai, setAi: (f: (body: Row) => Row) => { aiReply = f; }, call, ok, err, upload };
 }

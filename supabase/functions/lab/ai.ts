@@ -2,7 +2,9 @@
 //   manual     人工批改
 //   ai         AI 立即批改：有把握就直接發佈；信心低或有「無法判讀」→ 進老師待批改
 //   ai_review  AI 初評＋老師覆核：AI 只給建議，一律等老師發佈
-// 金鑰是 Edge Function 的 secret ANTHROPIC_API_KEY／GEMINI_API_KEY（不進資料庫、不回傳前端；模型 gemini- 開頭就用 Gemini，見 gemini.ts）；模型、每日上限、信心門檻存 lab_settings。
+// 金鑰是 Edge Function 的 secret ANTHROPIC_API_KEY／GEMINI_API_KEY（不進資料庫、不回傳前端；模型 gemini- 開頭就用 Gemini，見 gemini.ts）；
+// 主模型、副模型、每日上限、信心門檻存 lab_settings。
+// 有設副模型（例如主 Claude、副 Gemini）時，每張照片兩個模型各批一次交叉比對；其中一個失敗（額度用完、逾時）就改由另一個模型批兩次比對。
 // 分數一律由系統依「正確」項目計算，不採用 AI 自己算的分數。
 import type { Row } from '../_shared/db.ts';
 import { AI_MODES, RESULT_OPTIONS, STRICTNESS_TEXT, type Me, type Req, fail, requireOwner, requireTeacher } from './context.ts';
@@ -28,8 +30,11 @@ export async function aiSettings(req: Req) {
   const rows = await req.db.select('lab_settings', { org_id: req.orgId });
   const v = (k: string) => rows.find(r => r.key === k)?.value ?? '';
   const limit = v('ai_daily_limit'), th = v('ai_threshold');
+  const model = v('ai_model') || AI_DEFAULT_MODEL;
+  const model2 = v('ai_model2');
   return {
-    model: v('ai_model') || AI_DEFAULT_MODEL,
+    model,
+    model2: model2 === model ? '' : model2,   // 副模型（交叉比對／備援），空字串＝沒有
     dailyLimit: limit === '' ? 200 : Number(limit),
     threshold: th === '' ? 0.6 : Number(th),
   };
@@ -41,12 +46,20 @@ async function usageToday(req: Req) {
   return u || { org_id: req.orgId, day: req.today, calls: 0, tokens_in: 0, tokens_out: 0 };
 }
 
-/** 能不能呼叫 AI，可以就先記一次用量；不行丟出給人看的原因（同時多人上傳時上限可能略超過幾次） */
-/** 目前模型對應的金鑰有沒有設定 */
+/** 模型對應的金鑰有沒有設定 */
 export const keyReady = (req: Req, model: string) => (isGemini(model) ? !!req.ctx.ai.hasGemini : req.ctx.ai.hasKey);
+const noKey = (model: string) => (isGemini(model) ? '管理員還沒設定 Gemini 金鑰' : '管理員還沒設定 AI 金鑰');
 
-async function precheck(req: Req, set: Settings, want = 1) {
-  if (!keyReady(req, set.model)) fail(isGemini(set.model) ? '管理員還沒設定 Gemini 金鑰' : '管理員還沒設定 AI 金鑰');
+/** 有金鑰可用的模型：主模型在前、副模型在後；都沒有就丟出原因 */
+function readyModels(req: Req, set: Settings) {
+  const list = [set.model, set.model2].filter((m, i, a) => m && a.indexOf(m) === i && keyReady(req, m));
+  if (!list.length) fail(noKey(set.model));
+  return list;
+}
+
+/** 能不能呼叫 AI，可以就先記用量（want 次，額度不夠時記剩下的，回傳實際記了幾次）；不行丟出給人看的原因（同時多人上傳時上限可能略超過幾次） */
+async function precheck(req: Req, set: Settings, want = 1, model = set.model) {
+  if (!keyReady(req, model)) fail(noKey(model));
   if (!(set.dailyLimit > 0)) fail('AI 批改目前停用（每日上限為 0）');
   const u = await usageToday(req);
   const left = set.dailyLimit - Number(u.calls);
@@ -136,9 +149,12 @@ function replyText(msg: Row) {
   return texts[texts.length - 1] as string;
 }
 
-async function callGrader(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[], extra = '', usages?: Row[]) {
-  const msg = await req.ctx.ai.create(withFallback(set.model, {
-    model: set.model,
+type Img = { mime: string; data: string };
+type Graded = ReturnType<typeof normalizeAi>;
+
+async function callGrader(req: Req, set: Settings, model: string, c: Row, images: Img[], extra = '', usages?: Row[]): Promise<Graded> {
+  const msg = await req.ctx.ai.create(withFallback(model, {
+    model,
     max_tokens: 16000,
     system: SYSTEM_PROMPT,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
@@ -155,7 +171,7 @@ async function callGrader(req: Req, set: Settings, c: Row, images: { mime: strin
   let out: Row | null = null;
   try { out = JSON.parse(replyText(msg)); } catch (e) { if (e instanceof Error && e.name !== 'SyntaxError') throw e; }
   if (!out || !Array.isArray(out.items)) fail('AI 回覆格式不正確');
-  return normalizeAi(c, out!, String(msg.model || set.model), set.threshold, req.iso);
+  return normalizeAi(c, out!, String(msg.model || model), set.threshold, req.iso);
 }
 
 /** 從 AI 抄到的內容取出所有數字（比對兩次批改用） */
@@ -178,53 +194,97 @@ const compareNumbers = (r: Row) => (Array.isArray(r.numbers) && r.numbers.length
 
 export const AGREE_MIN = 0.8;
 
+/** 一個模型失敗後，還有多少時間內可以再請另一個（成功的）模型批一次（Edge Function 最多跑 150 秒） */
+export const BACKUP_WITHIN_MS = 40_000;
+
+/** 比對結果裡另一次（副模型或同模型第二次）的內容，給老師並排看 */
+const otherView = (r: Graded) => ({ model: r.model, score: r.score, max: r.max, confidence: r.confidence, summary: r.summary, overall: r.overall, items: r.items.map((x: Row) => ({ name: x.name, result: x.result, comment: x.comment })) });
+
 /**
- * 同一張照片同時批兩次，比對兩次抄到的數字和各項結果。
- * 照片看不清楚時，AI 常會自己編數字，而且每次編的不一樣；兩次對不上就降信心、轉老師。
- * 兩次都會記用量（各算一次 AI 額度）。
+ * 比對兩次批改抄到的數字和各項結果；對不上就降信心、轉老師。
+ * cross＝兩個不同模型（交叉比對）：分數以主模型（a）為準；同模型批兩次：取分數較低（較保守）的那次。
  */
-async function gradeTwice(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[], extra = '') {
-  if (await precheck(req, set, 2) < 2) {
-    // 今日額度只剩一次：只批一次，交給老師確認
-    const one = await callGrader(req, set, c, images, extra);
-    one.reasons.push('今日 AI 額度只剩一次，沒有做兩次比對');
-    return { ...one, check: { agree: false, ratio: 0, summary2: '' } };
-  }
-  const usages: Row[] = [];
-  const [r1, r2] = await Promise.allSettled([callGrader(req, set, c, images, extra, usages), callGrader(req, set, c, images, extra, usages)]);
-  for (const u of usages) await addTokens(req, u);
-  if (r1.status === 'rejected' && r2.status === 'rejected') throw r1.reason;
-  if (r1.status === 'rejected' || r2.status === 'rejected') {
-    const ok = (r1.status === 'fulfilled' ? r1.value : (r2 as PromiseFulfilledResult<Awaited<ReturnType<typeof callGrader>>>).value);
-    ok.reasons.push('兩次 AI 批改只有一次成功，無法比對');
-    return { ...ok, check: { agree: false, ratio: 0, summary2: '' } };
-  }
-  const a = r1.value, b = r2.value;
+function compareTwo(a: Graded, b: Graded, cross: boolean, threshold: number) {
   const ratio = numbersAgreement(compareNumbers(a), compareNumbers(b));
   const sameItems = a.items.every((x: Row, i: number) => x.result === b.items[i]?.result);
   const agree = ratio >= AGREE_MIN && sameItems;
-  // 取比較保守的那次（分數較低），信心取兩次較低者
-  const pick = b.score < a.score ? b : a, other = pick === a ? b : a;
+  const pick = cross || a.score <= b.score ? a : b, other = pick === a ? b : a;
+  const who = cross ? '兩個模型' : '兩次 AI';
   let confidence = Math.min(a.confidence, b.confidence);
   if (ratio < AGREE_MIN) {
-    pick.reasons.push('兩次 AI 讀到的數字不一致（相符 ' + Math.round(ratio * 100) + '%），照片可能看不清楚');
+    pick.reasons.push(who + '讀到的數字不一致（相符 ' + Math.round(ratio * 100) + '%），照片可能看不清楚');
     confidence = Math.min(confidence, 0.3);
   }
-  if (!sameItems) pick.reasons.push('兩次 AI 批改的結果不同');
-  if (confidence < set.threshold && !pick.reasons.some((r: string) => r.startsWith('AI 信心'))) {
-    pick.reasons.push('AI 信心 ' + confidence.toFixed(2) + ' 低於門檻 ' + set.threshold);
+  if (!sameItems) pick.reasons.push(who + '批改的結果不同' + (cross ? '（' + other.model + '：' + other.items.map((x: Row) => x.result).join('、') + '）' : ''));
+  if (confidence < threshold && !pick.reasons.some((r: string) => r.startsWith('AI 信心'))) {
+    pick.reasons.push('AI 信心 ' + confidence.toFixed(2) + ' 低於門檻 ' + threshold);
   }
-  return { ...pick, confidence, check: { agree, ratio: Math.round(ratio * 100) / 100, summary2: other.summary } };
+  return { ...pick, confidence, check: { kind: cross ? 'cross' : 'same', agree, ratio: Math.round(ratio * 100) / 100, summary2: other.summary, other: otherView(other) } };
+}
+
+const single = (r: Graded, why: string) => { r.reasons.push(why); return { ...r, check: { kind: 'single', agree: false, ratio: 0, summary2: '', other: null } }; };
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * 一張照片批兩次再比對（照片看不清楚時，AI 常會自己編數字，而且每次編的不一樣）。
+ * 有副模型：主、副模型同時各批一次（交叉比對）；只有一個模型：同一個模型批兩次。
+ * 其中一個失敗（額度用完、逾時、金鑰問題）且時間還夠 → 成功的那個模型再批一次，仍然做比對。
+ * 每次呼叫都算一次 AI 額度。
+ */
+async function gradeAi(req: Req, set: Settings, c: Row, images: Img[], extra = '') {
+  const ready = readyModels(req, set);
+  const [m1, m2] = ready.length > 1 ? ready : [ready[0], ready[0]];
+  if (await precheck(req, set, 2, m1) < 2) {
+    // 今日額度只剩一次：只批一次，交給老師確認
+    return single(await callGrader(req, set, m1, c, images, extra), '今日 AI 額度只剩一次，沒有做兩次比對');
+  }
+  const t0 = Date.now();
+  const usages: Row[] = [];
+  // 同時批兩次時先收集用量，等兩次都回來再依序記（同時寫會互相蓋掉）
+  const [r1, r2] = await Promise.allSettled([callGrader(req, set, m1, c, images, extra, usages), callGrader(req, set, m2, c, images, extra, usages)]);
+  for (const u of usages) await addTokens(req, u);
+  if (r1.status === 'rejected' && r2.status === 'rejected') {
+    if (m1 === m2) throw r1.reason;
+    fail(m1 + '：' + errText(r1.reason) + '；' + m2 + '：' + errText(r2.reason));
+  }
+  if (r1.status === 'fulfilled' && r2.status === 'fulfilled') return compareTwo(r1.value, r2.value, m1 !== m2, set.threshold);
+
+  const ok = r1.status === 'fulfilled' ? r1.value : (r2 as PromiseFulfilledResult<Graded>).value;
+  const okModel = r1.status === 'fulfilled' ? m1 : m2, badModel = okModel === m1 ? m2 : m1;
+  const bad = r1.status === 'rejected' ? r1.reason : (r2 as PromiseRejectedResult).reason;
+  const note = (m1 === m2 ? '兩次 AI 批改有一次失敗' : badModel + ' 批改失敗') + '（' + errText(bad) + '）';
+  if (Date.now() - t0 > BACKUP_WITHIN_MS) return single(ok, note + '，時間不夠再批一次，沒有比對');
+  try {
+    if (await precheck(req, set, 1, okModel) < 1) return single(ok, note + '，今日額度已用完，沒有比對');
+    const again = await callGrader(req, set, okModel, c, images, extra);
+    // 備援成功、兩次一致時照常可以直接發佈：這段說明只記在 check.note 給老師看，不算轉老師的原因
+    const r = compareTwo(ok, again, false, set.threshold);
+    return { ...r, check: { ...r.check, note: note + '，改由 ' + okModel + ' 再批一次比對' } };
+  } catch (e) {
+    return single(ok, note + '；' + okModel + ' 第二次也失敗（' + errText(e) + '），沒有比對');
+  }
 }
 
 /**
  * 通用：檢查額度 → 呼叫 AI → 記用量 → 解析 JSON（實驗推論回饋、選項草稿用）。失敗丟出給人看的原因。
+ * 主模型失敗（額度用完、逾時…）時改用副模型。
  */
-export async function askAiJson(req: Req, o: { system: string; text: string; images?: { mime: string; data: string }[]; schema: Row; maxTokens?: number }) {
+export async function askAiJson(req: Req, o: { system: string; text: string; images?: Img[]; schema: Row; maxTokens?: number }) {
   const set = await aiSettings(req);
-  await precheck(req, set);
-  const msg = await req.ctx.ai.create(withFallback(set.model, {
-    model: set.model,
+  const ready = readyModels(req, set);
+  for (let i = 0; ; i++) {
+    try {
+      return await askOnce(req, set, ready[i], o);
+    } catch (e) {
+      if (i + 1 >= ready.length || /每日上限|停用/.test(errText(e))) throw e;
+    }
+  }
+}
+
+async function askOnce(req: Req, set: Settings, model: string, o: { system: string; text: string; images?: Img[]; schema: Row; maxTokens?: number }) {
+  await precheck(req, set, 1, model);
+  const msg = await req.ctx.ai.create(withFallback(model, {
+    model,
     max_tokens: o.maxTokens || 8000,
     system: o.system,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: o.schema } },
@@ -240,7 +300,7 @@ export async function askAiJson(req: Req, o: { system: string; text: string; ima
   let out: Row | null = null;
   try { out = JSON.parse(replyText(msg)); } catch (e) { if (e instanceof Error && e.name !== 'SyntaxError') throw e; }
   if (!out || typeof out !== 'object') fail('AI 回覆格式不正確');
-  return { out: out!, model: String(msg.model || set.model) };
+  return { out: out!, model: String(msg.model || model) };
 }
 
 /** 把 AI 回覆對齊規準並算分，判斷要不要老師覆核 */
@@ -284,7 +344,7 @@ export async function aiGradeUpload(req: Req, uploadId: string, forceReview = fa
   let ai: Row;
   try {
     const imgs = await req.ctx.relay.get((u.files || []).map((f: Row) => f.id));
-    ai = await gradeTwice(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, att.answers || {})));
+    ai = await gradeAi(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, att.answers || {})));
   } catch (err) {
     ai = { ok: false, error: errMsg(err), at: req.iso };
   }
@@ -324,7 +384,7 @@ export async function trialGrade(req: Req, me: Me, a: Row) {
   });
   if (!images.length) fail('請先選擇範例照片');
   const set = await aiSettings(req);
-  const ai = await gradeTwice(req, set, c, images);
+  const ai = await gradeAi(req, set, c, images);
   ai.review = c.gradingMode !== 'ai' || ai.reasons.length > 0;
   return ai;
 }
@@ -345,6 +405,8 @@ export async function defaultRubric(_req: Req, me: Me) {
 
 // ---------- 系統管理者 ----------
 
+const MODEL_RE = /^(claude|gemini)-[a-z0-9.-]+$/;
+
 export async function getAiSettings(req: Req, me: Me) {
   requireOwner(me);
   const set = await aiSettings(req);
@@ -352,7 +414,7 @@ export async function getAiSettings(req: Req, me: Me) {
   const rows = (await req.db.select('lab_ai_usage', { org_id: req.orgId, day: { gte: month + '-01' } })).filter(r => String(r.day).startsWith(month));
   const today = rows.find(r => r.day === req.today);
   return {
-    hasKey: keyReady(req, set.model), hasClaude: req.ctx.ai.hasKey, hasGemini: !!req.ctx.ai.hasGemini,
+    hasKey: keyReady(req, set.model), hasKey2: !set.model2 || keyReady(req, set.model2), hasClaude: req.ctx.ai.hasKey, hasGemini: !!req.ctx.ai.hasGemini,
     defaults: { claude: AI_DEFAULT_MODEL, gemini: GEMINI_DEFAULT_MODEL }, relay: !!(req.ctx.relay.url && req.ctx.relay.secret), ...set,
     usage: {
       day: req.today, dayCalls: Number(today?.calls || 0), month,
@@ -365,17 +427,21 @@ export async function getAiSettings(req: Req, me: Me) {
 export async function saveAiSettings(req: Req, me: Me, a: Row) {
   requireOwner(me);
   const model = String(a.model || AI_DEFAULT_MODEL).trim();
-  if (!/^(claude|gemini)-[a-z0-9.-]+$/.test(model)) fail('模型名稱格式不正確（要 claude- 或 gemini- 開頭）');
+  if (!MODEL_RE.test(model)) fail('模型名稱格式不正確（要 claude- 或 gemini- 開頭）');
+  const model2 = String(a.model2 || '').trim();
+  if (model2 && !MODEL_RE.test(model2)) fail('副模型名稱格式不正確（要 claude- 或 gemini- 開頭，不用就留空）');
+  if (model2 === model) fail('副模型要和主模型不同（不用就留空）');
   const limit = Math.round(Number(a.dailyLimit));
   if (isNaN(limit) || limit < 0 || limit > 10000) fail('每日上限要在 0～10000 之間');
   const th = Number(a.threshold);
   if (isNaN(th) || th < 0 || th > 1) fail('信心門檻要在 0～1 之間');
   await req.db.upsert('lab_settings', [
     { org_id: req.orgId, key: 'ai_model', value: model },
+    { org_id: req.orgId, key: 'ai_model2', value: model2 },
     { org_id: req.orgId, key: 'ai_daily_limit', value: String(limit) },
     { org_id: req.orgId, key: 'ai_threshold', value: String(th) },
   ], ['org_id', 'key']);
-  await req.audit(me, 'ai.settings', '', model + ' 上限 ' + limit + ' 門檻 ' + th);
+  await req.audit(me, 'ai.settings', '', model + (model2 ? '＋' + model2 : '') + ' 上限 ' + limit + ' 門檻 ' + th);
   return getAiSettings(req, me);
 }
 
@@ -385,8 +451,8 @@ export async function testAi(req: Req, me: Me, a: Row = {}) {
   const set = await aiSettings(req);
   // 可以先測畫面上還沒儲存的模型（挑一個夠快的再存）
   const model = a.model ? String(a.model).trim() : set.model;
-  if (!/^(claude|gemini)-[a-z0-9.-]+$/.test(model)) fail('模型名稱格式不正確（要 claude- 或 gemini- 開頭）');
-  await precheck(req, { ...set, model });
+  if (!MODEL_RE.test(model)) fail('模型名稱格式不正確（要 claude- 或 gemini- 開頭）');
+  await precheck(req, set, 1, model);
   const t0 = Date.now();
   const msg = await req.ctx.ai.create(withFallback(model, {
     model, max_tokens: 2000, output_config: { effort: 'low' },

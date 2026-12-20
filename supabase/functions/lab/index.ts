@@ -29,11 +29,14 @@ const ai: AiClient = {
   async create(body) {
     if (isGemini(String(body.model))) return await callGemini(geminiKey, body);
     try {
-      return await anthropic!.beta.messages.create(body as any) as any;
+      // Edge Function 最多跑 150 秒：單次最多等 80 秒、只重試 1 次，逾時就讓副模型接手或轉老師
+      return await anthropic!.beta.messages.create(body as any, { timeout: 80_000, maxRetries: 1 }) as any;
     } catch (e) {
       // 換成給老師看的原因（UserError 會原樣顯示）
+      if (e instanceof Anthropic.APIConnectionTimeoutError) throw new UserError('Claude 太久沒有回應（超過 80 秒）');
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new UserError('AI 金鑰無效或沒有權限（' + e.status + '）');
       if (e instanceof Anthropic.RateLimitError) throw new UserError('AI 服務忙碌（429），改由老師批改');
+      if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) throw new UserError('Claude 額度已用完，請到 Claude Console 加值');
       if (e instanceof Anthropic.BadRequestError) throw new UserError('AI 請求失敗（400）：' + e.message);
       if (e instanceof Anthropic.APIError) throw new UserError('AI 服務錯誤（' + (e.status ?? '連線') + '）：' + e.message);
       throw e;

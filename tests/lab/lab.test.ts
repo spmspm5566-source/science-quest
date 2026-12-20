@@ -459,6 +459,62 @@ describe('AI 批改', () => {
     expect(s3.review).toBe(true);
   });
 
+  it('主＋副模型交叉比對：一致可發佈、不一致轉老師並附副模型結果；副模型格式檢查', async () => {
+    const t = await setup();
+    t.ai.client.hasGemini = true;
+    expect(await t.err(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', model2: 'claude-sonnet-5-5', dailyLimit: 200, threshold: 0.6 })).toContain('不同');
+    expect(await t.err(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', model2: 'gpt-4', dailyLimit: 200, threshold: 0.6 })).toContain('副模型');
+    const s = await t.ok(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', model2: 'gemini-3.5-flash', dailyLimit: 200, threshold: 0.6 });
+    expect(s).toMatchObject({ model: 'claude-sonnet-5-5', model2: 'gemini-3.5-flash', hasKey2: true });
+    const content = photoStep({ gradingMode: 'ai' }).content, images = [{ mime: 'image/jpeg', data: 'AAAA' }];
+
+    // 一致 → 可直接發佈；兩個模型各呼叫一次
+    t.setAi(() => sure);
+    const before = t.ai.calls.length;
+    const a = await t.ok(TEACHER, 'trialGrade', { content, images });
+    expect(t.ai.calls.slice(before).map((b: any) => b.model).sort()).toEqual(['claude-sonnet-5-5', 'gemini-3.5-flash']);
+    expect(a).toMatchObject({ review: false, model: 'claude-sonnet-5-5', check: { kind: 'cross', agree: true } });
+    expect(a.check.other.model).toBe('gemini-3.5-flash');
+
+    // 副模型說全對、主模型抓到錯 → 分數以主模型為準、轉老師、原因列出副模型的判斷
+    t.setAi(b => (/gemini/.test(b.model) ? { ...sure, items: sure.items.map(x => ({ ...x, result: '正確' })) } : sure));
+    const b = await t.ok(TEACHER, 'trialGrade', { content, images });
+    expect(b.score).toBe(2);
+    expect(b.review).toBe(true);
+    expect(b.reasons.join()).toContain('兩個模型批改的結果不同（gemini-3.5-flash：正確、正確）');
+    expect(b.check.other.score).toBe(4);
+  });
+
+  it('備援：一個模型失敗 → 另一個模型再批一次比對（一致仍可發佈）；兩個都失敗 → 錯誤列出兩邊原因', async () => {
+    const t = await setup();
+    t.ai.client.hasGemini = true;
+    await t.ok(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', model2: 'gemini-3.5-flash', dailyLimit: 200, threshold: 0.6 });
+    const content = photoStep({ gradingMode: 'ai' }).content, images = [{ mime: 'image/jpeg', data: 'AAAA' }];
+
+    // Claude 額度用完 → Gemini 批兩次
+    t.setAi(b => (/claude/.test(b.model) ? new Error('Claude 額度已用完，請到 Claude Console 加值') : sure));
+    const before = t.ai.calls.length;
+    const a = await t.ok(TEACHER, 'trialGrade', { content, images });
+    expect(t.ai.calls.slice(before).map((b: any) => b.model)).toEqual(['claude-sonnet-5-5', 'gemini-3.5-flash', 'gemini-3.5-flash']);
+    expect(a).toMatchObject({ review: false, model: 'gemini-3.5-flash', check: { kind: 'same', agree: true } });
+    expect(a.check.note).toContain('claude-sonnet-5-5 批改失敗（Claude 額度已用完');
+    expect((await t.ok(OWNER, 'getAiSettings')).usage.dayCalls).toBe(3);
+
+    // 兩個都失敗
+    t.setAi(b => new Error(/claude/.test(b.model) ? '甲錯' : '乙錯'));
+    const e = await t.err(TEACHER, 'trialGrade', { content, images });
+    expect(e).toContain('claude-sonnet-5-5：甲錯');
+    expect(e).toContain('gemini-3.5-flash：乙錯');
+
+    // 沒有 Gemini 金鑰 → 只用 Claude 批兩次
+    t.ai.client.hasGemini = false;
+    t.setAi(() => sure);
+    const n = t.ai.calls.length;
+    const c = await t.ok(TEACHER, 'trialGrade', { content, images });
+    expect(t.ai.calls.slice(n).map((b: any) => b.model)).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    expect(c.check.kind).toBe('same');
+  });
+
   it('數字比對工具', () => {
     expect(summaryNumbers('水 26、28.5 ℃，第 3 格')).toEqual([26, 28.5, 3]);
     expect(numbersAgreement([1, 2, 3], [3, 2, 1])).toBe(1);
