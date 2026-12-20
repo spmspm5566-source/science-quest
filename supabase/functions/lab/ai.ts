@@ -70,16 +70,18 @@ const SYSTEM_PROMPT = [
   '- 「無法判讀」只用在照片模糊、反光、裁切或字跡無法辨認，導致這一項看不出來時；內容寫錯請給「需修正」。',
   '- 依老師指定的寬鬆度判斷；有標準答案數據時，請和學生的數據比對（實驗數據有合理誤差）。',
   '- comment：每項一兩句，具體指出哪裡對或要怎麼改，語氣友善，寫給學生看。',
-  '- summary：簡述你從照片讀到的關鍵數據或內容（給老師覆核用）。',
+  '- summary：最先寫。照實抄下照片上看到的關鍵內容（例如紀錄表的物質名稱、時間點與數值、圖的軸名稱），只寫照片上真的看得到的，不要抄提示裡的系統數據；這是給老師覆核用的，之後的判斷要以這裡抄到的內容為依據。',
   '- overall：一句話的整體評語，寫給學生看。',
   '- confidence：0 到 1，代表你對整體判斷的把握；照片不清楚、看不懂學生寫什麼或規準難以判斷時要給低分。',
   '- items 的數量與順序必須和評分規準完全一致，name 照抄規準的項目名稱。',
   '- 全部使用繁體中文（台灣用語）。',
 ].join('\n');
 
+// summary 放第一個：讓 AI 先把照片上的字抄出來，再逐項判斷（先判斷再描述時，AI 容易直接照抄系統數據、沒有真的看照片）
 const SCHEMA = {
   type: 'object',
   properties: {
+    summary: { type: 'string' },
     items: {
       type: 'array',
       items: {
@@ -89,11 +91,10 @@ const SCHEMA = {
         additionalProperties: false,
       },
     },
-    summary: { type: 'string' },
     overall: { type: 'string' },
     confidence: { type: 'number' },
   },
-  required: ['items', 'summary', 'overall', 'confidence'],
+  required: ['summary', 'items', 'overall', 'confidence'],
   additionalProperties: false,
 };
 
