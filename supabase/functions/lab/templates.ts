@@ -24,6 +24,22 @@ export const TEMPLATES: Record<string, Row> = {
         }
       },
       {
+        // 先做實驗、拍紀錄頁上傳，再做題目
+        type: 'photo',
+        title: '拍照上傳紀錄',
+        content: {
+          prompt: '請把整張紀錄頁（數據表＋關係圖＋結論）直拍，字要清楚、不要反光。',
+          photoCount: 1, maxRetries: 1, gradingMode: 'ai', strictness: 'normal',
+          referenceData: '',
+          rubric: [
+            { name: '照片清楚完整', check: '整張紀錄頁都有拍到，字跡可辨認，沒有嚴重反光或模糊。', points: 1 },
+            { name: '數據紀錄', check: '水與沙拉油每 30 秒的溫度都有填寫，數值合理、有寫單位。', points: 2 },
+            { name: '關係圖', check: '畫出加熱時間與溫度的關係圖，座標點位置正確，有標示軸名稱與單位。', points: 2 },
+            { name: '結論', check: '有寫出結論（何者溫度上升較快），且和自己的數據一致。', points: 1 }
+          ]
+        }
+      },
+      {
         type: 'quiz',
         title: '觀念題（第 1 頁）',
         content: { intro: '依照實驗設計回答下列問題。', chart: null },

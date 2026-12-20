@@ -2,12 +2,13 @@
 //   manual     人工批改
 //   ai         AI 立即批改：有把握就直接發佈；信心低或有「無法判讀」→ 進老師待批改
 //   ai_review  AI 初評＋老師覆核：AI 只給建議，一律等老師發佈
-// 金鑰是 Edge Function 的 secret ANTHROPIC_API_KEY（不進資料庫、不回傳前端）；模型、每日上限、信心門檻存 lab_settings。
+// 金鑰是 Edge Function 的 secret ANTHROPIC_API_KEY／GEMINI_API_KEY（不進資料庫、不回傳前端；模型 gemini- 開頭就用 Gemini，見 gemini.ts）；模型、每日上限、信心門檻存 lab_settings。
 // 分數一律由系統依「正確」項目計算，不採用 AI 自己算的分數。
 import type { Row } from '../_shared/db.ts';
 import { AI_MODES, RESULT_OPTIONS, STRICTNESS_TEXT, type Me, type Req, fail, requireOwner, requireTeacher } from './context.ts';
 import { normalizePhotoContent, ownUpload, rubricMax, getUpload } from './uploads.ts';
 import { loadExp, recomputeScore } from './experiments.ts';
+import { GEMINI_DEFAULT_MODEL, isGemini } from './gemini.ts';
 
 export { AI_MODES, STRICTNESS_TEXT };
 export const AI_DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -41,8 +42,11 @@ async function usageToday(req: Req) {
 }
 
 /** 能不能呼叫 AI，可以就先記一次用量；不行丟出給人看的原因（同時多人上傳時上限可能略超過幾次） */
+/** 目前模型對應的金鑰有沒有設定 */
+export const keyReady = (req: Req, model: string) => (isGemini(model) ? !!req.ctx.ai.hasGemini : req.ctx.ai.hasKey);
+
 async function precheck(req: Req, set: Settings) {
-  if (!req.ctx.ai.hasKey) fail('管理員還沒設定 AI 金鑰');
+  if (!keyReady(req, set.model)) fail(isGemini(set.model) ? '管理員還沒設定 Gemini 金鑰' : '管理員還沒設定 AI 金鑰');
   if (!(set.dailyLimit > 0)) fail('AI 批改目前停用（每日上限為 0）');
   const u = await usageToday(req);
   if (Number(u.calls) >= set.dailyLimit) fail('已達今日 AI 批改上限（' + set.dailyLimit + ' 次），改由老師批改');
@@ -247,7 +251,8 @@ export async function getAiSettings(req: Req, me: Me) {
   const rows = (await req.db.select('lab_ai_usage', { org_id: req.orgId, day: { gte: month + '-01' } })).filter(r => String(r.day).startsWith(month));
   const today = rows.find(r => r.day === req.today);
   return {
-    hasKey: req.ctx.ai.hasKey, relay: !!(req.ctx.relay.url && req.ctx.relay.secret), ...set,
+    hasKey: keyReady(req, set.model), hasClaude: req.ctx.ai.hasKey, hasGemini: !!req.ctx.ai.hasGemini,
+    defaults: { claude: AI_DEFAULT_MODEL, gemini: GEMINI_DEFAULT_MODEL }, relay: !!(req.ctx.relay.url && req.ctx.relay.secret), ...set,
     usage: {
       day: req.today, dayCalls: Number(today?.calls || 0), month,
       monthCalls: rows.reduce((s, r) => s + Number(r.calls), 0),
@@ -259,7 +264,7 @@ export async function getAiSettings(req: Req, me: Me) {
 export async function saveAiSettings(req: Req, me: Me, a: Row) {
   requireOwner(me);
   const model = String(a.model || AI_DEFAULT_MODEL).trim();
-  if (!/^claude-[a-z0-9.-]+$/.test(model)) fail('模型名稱格式不正確');
+  if (!/^(claude|gemini)-[a-z0-9.-]+$/.test(model)) fail('模型名稱格式不正確（要 claude- 或 gemini- 開頭）');
   const limit = Math.round(Number(a.dailyLimit));
   if (isNaN(limit) || limit < 0 || limit > 10000) fail('每日上限要在 0～10000 之間');
   const th = Number(a.threshold);

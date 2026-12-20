@@ -2,6 +2,7 @@
 // 和闖關系統的 `api` 一樣用 secret key 建 client（繞過 RLS），身分在 handler 判斷。
 // Secrets（supabase secrets set …）：
 //   ANTHROPIC_API_KEY   Claude API 金鑰（沒設時 AI 模式自動改老師批改）
+//   GEMINI_API_KEY      Gemini API 金鑰（AI 設定的模型填 gemini- 開頭時使用）
 //   LAB_RELAY_URL       雲端硬碟上傳中繼站（Apps Script 網頁應用程式 /exec 網址）
 //   LAB_RELAY_SECRET    和中繼站共用的簽章密鑰（中繼站指令碼屬性 RELAY_SECRET 填同一串）
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -10,6 +11,7 @@ import { supabaseDb } from '../_shared/db.ts';
 import { handle } from './handler.ts';
 import { relayClient } from './relay.ts';
 import { UserError, type AiClient } from './context.ts';
+import { callGemini, isGemini } from './gemini.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const KEY = Deno.env.get('SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -19,9 +21,12 @@ const relay = relayClient(Deno.env.get('LAB_RELAY_URL') || '', Deno.env.get('LAB
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY') || '';
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;   // SDK 內建重試 2 次（429／5xx／連線錯誤）
+const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
 const ai: AiClient = {
   hasKey: !!anthropic,
+  hasGemini: !!geminiKey,
   async create(body) {
+    if (isGemini(String(body.model))) return await callGemini(geminiKey, body);
     try {
       return await anthropic!.beta.messages.create(body as any) as any;
     } catch (e) {

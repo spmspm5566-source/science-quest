@@ -156,7 +156,7 @@ export function normalizeExp(d: Row, old?: Exp) {
   const oldQs = new Set((old?.steps || []).flatMap(s => s.questions.map(q => q.id)));
   const usedQ = new Set<string>();
   const steps: Step[] = d.steps.map((st: Row, i: number) => {
-    const label = '步驟 ' + (i + 1);
+    const label = '步驟 ' + i;
     if (!STEP_TYPES.includes(st.type)) fail(label + '：步驟類型不正確');
     if (!String(st.title || '').trim()) fail(label + '：請輸入標題');
     const id = st.id && oldSteps.has(st.id) ? String(st.id) : newId('s');

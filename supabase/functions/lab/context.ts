@@ -15,8 +15,11 @@ export const STRICTNESS_TEXT: Record<string, string> = {
 export class UserError extends Error {}
 export const fail = (msg: string): never => { throw new UserError(msg); };
 
-/** Claude API：create＝client.beta.messages.create（測試時換成假的）。沒設金鑰時 hasKey＝false */
-export interface AiClient { hasKey: boolean; create(body: Row): Promise<Row> }
+/**
+ * AI：create 收 Claude 格式的請求（測試時換成假的）。模型 gemini- 開頭時由 index.ts 轉給 Gemini。
+ * hasKey＝有 Claude 金鑰；hasGemini＝有 Gemini 金鑰
+ */
+export interface AiClient { hasKey: boolean; hasGemini?: boolean; create(body: Row): Promise<Row> }
 
 export interface Ctx {
   db: Db;

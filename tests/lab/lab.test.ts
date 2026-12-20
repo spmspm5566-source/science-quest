@@ -14,7 +14,9 @@ const photoStep = (extra = {}) => ({
 async function openTemplate(t: Awaited<ReturnType<typeof setup>>, steps?: unknown[]) {
   const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
   const e = await t.ok(TEACHER, 'getExpT', { expId: id });
-  await t.ok(TEACHER, 'saveExp', { exp: { ...e, classes: ['810', '999'], status: 'open', steps: steps ? [...e.steps, ...steps] : e.steps } });
+  // 範本自帶的照片步驟拿掉，讓各測試用自己的照片步驟（固定排在題目之後）
+  const base = e.steps.filter((s: any) => s.type !== 'photo');
+  await t.ok(TEACHER, 'saveExp', { exp: { ...e, classes: ['810', '999'], status: 'open', steps: steps ? [...base, ...steps] : base } });
   return { id, exp: await t.ok(TEACHER, 'getExpT', { expId: id }) };
 }
 
@@ -66,9 +68,10 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     expect(e.title).toBe(TEMPLATES.heat51.title);
-    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'quiz', 'quiz']);
-    expect(e.steps[1].questions[1].answer).toBe(1);
-    expect(e.steps[2].content.chart.series).toHaveLength(2);
+    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'photo', 'quiz', 'quiz']);   // 先做實驗拍照，再做題目
+    expect(e.steps[1].content.gradingMode).toBe('ai');
+    expect(e.steps[2].questions[1].answer).toBe(1);
+    expect(e.steps[3].content.chart.series).toHaveLength(2);
     await t.db.insert('org_members', [{ org_id: t.orgId, email: 'other@school.test', name: '李老師', role: 'teacher' }]);
     expect(await t.err('other@school.test', 'getExpT', { expId: id })).toContain('不是你的實驗');
     expect(await t.ok('other@school.test', 'listExps')).toHaveLength(0);
@@ -80,10 +83,10 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     const bad = structuredClone(e);
-    bad.steps[1].questions[0].answer = 9;
+    bad.steps[2].questions[0].answer = 9;
     expect(await t.err(TEACHER, 'saveExp', { exp: bad })).toContain('請選擇正確答案');
     const bad2 = structuredClone(e);
-    bad2.steps[2].content.chart.series[0].values.pop();
+    bad2.steps[3].content.chart.series[0].values.pop();
     expect(await t.err(TEACHER, 'saveExp', { exp: bad2 })).toContain('數值個數');
     expect(await t.err(TEACHER, 'saveExp', { exp: { ...e, steps: [photoStep({ photoCount: 4 })] } })).toContain('1～3 張');
     expect(await t.err(TEACHER, 'saveExp', { exp: { ...e, steps: [photoStep({ maxRetries: 5 })] } })).toContain('0～3 次');
@@ -210,7 +213,7 @@ describe('照片上傳與人工批改', () => {
     expect(r1.photo).toMatchObject({ replace: true, canUpload: true });
     expect(r1.ai).toBeNull();
     const f1 = Object.values(t.relay.files)[0];
-    expect(f1.name).toBe('810_1_陳小明_步驟4_第1次');
+    expect(f1.name).toBe('810_1_陳小明_步驟3_第1次');   // 和學生畫面一致，從 0 起算
     expect(f1.path).toEqual(['物體受熱後溫度上升的比較', '測試國中', '810']);
 
     const r2 = await t.upload(S1, exp.expId, ph.id);
@@ -314,6 +317,10 @@ describe('AI 批改', () => {
     expect(await t.err(OWNER, 'saveAiSettings', { model: 'claude-opus-5-5', dailyLimit: -1, threshold: 0.5 })).toContain('每日上限');
     const s2 = await t.ok(OWNER, 'saveAiSettings', { model: 'claude-opus-5-5', dailyLimit: 50, threshold: 0.7 });
     expect(s2).toMatchObject({ model: 'claude-opus-5-5', dailyLimit: 50, threshold: 0.7 });
+    // 改用 Gemini：假 AI 沒有 Gemini 金鑰 → hasKey 跟著模型變 false，測試連線會擋下
+    const s3 = await t.ok(OWNER, 'saveAiSettings', { model: 'gemini-3.8-flash', dailyLimit: 50, threshold: 0.7 });
+    expect(s3).toMatchObject({ model: 'gemini-3.8-flash', hasKey: false, hasClaude: true, hasGemini: false });
+    expect(await t.err(OWNER, 'testAi')).toContain('Gemini 金鑰');
   });
 
   it('AI 有把握 → 直接發佈；請求格式；分數由系統計算；用量有記', async () => {
@@ -322,7 +329,7 @@ describe('AI 批改', () => {
     const { exp } = await openTemplate(t, [photoStep({ gradingMode: 'ai', strictness: 'strict' })]);
     await doQuiz(t, S1, exp, true);
     const r = await t.upload(S1, exp.expId, exp.steps[3].id);
-    expect(r.ai).toEqual({ ok: true, published: true });
+    expect(r.ai).toEqual({ ok: true, published: true, retake: false });
     const round = r.photo.rounds[0];
     expect(round).toMatchObject({ status: 'published', aiMode: true });
     expect(round.result).toMatchObject({ score: 2, max: 4, gradedBy: 'AI', comment: '不錯' });
@@ -346,12 +353,26 @@ describe('AI 批改', () => {
     const { exp } = await openTemplate(t, [photoStep({ gradingMode: 'ai' })]);
     await doQuiz(t, S1, exp, true);
     const r = await t.upload(S1, exp.expId, exp.steps[3].id);
-    expect(r.ai).toEqual({ ok: true, published: false });
+    expect(r.ai).toEqual({ ok: true, published: false, retake: false });
     const g = await t.ok(TEACHER, 'getUpload', { uploadId: r.photo.rounds[0].uploadId });
     expect(g.ai.review).toBe(true);
     expect(g.ai.reasons[0]).toContain('低於門檻');
     expect(g.ai.summary).toBe('水 ΔT=20');
     expect((await t.ok(TEACHER, 'listUploads', {})).rows[0].ai).toMatchObject({ ok: true, review: true, confidence: 0.3 });
+    expect(r.photo.rounds[0].retake).toBeNull();   // 只是信心低、沒有「無法判讀」→ 不叫學生重拍
+
+    // 照片看不清楚 → 學生馬上看到請重拍（只有評語、沒有分數），換照片會取代這次
+    t.setAi(() => ({ ...sure, items: [{ name: '紀錄表格', result: '無法判讀', comment: '反光看不到數字' }, sure.items[1]], overall: '照片反光，請重拍', confidence: 0.2 }));
+    const r2 = await t.upload(S1, exp.expId, exp.steps[3].id);
+    expect(r2.ai).toEqual({ ok: true, published: false, retake: true });
+    expect(r2.photo.rounds).toHaveLength(1);
+    expect(r2.photo.rounds[0].retake).toEqual({ message: '照片反光，請重拍', items: [{ name: '紀錄表格', comment: '反光看不到數字' }] });
+    expect(r2.photo.replace).toBe(true);
+    // 老師動手批改（存草稿）後就不再顯示
+    const uploadId = r2.photo.rounds[0].uploadId;
+    await t.ok(TEACHER, 'gradeUpload', { uploadId, input: { items: [{ result: '正確' }, { result: '正確' }] } });
+    const page = await t.ok(S1, 'getExp', { expId: exp.expId });
+    expect(page.steps[3].photo.rounds[0].retake).toBeNull();
   });
 
   it('AI 失敗、拒答、格式錯 → 留給老師，學生不會卡住；老師可再請 AI', async () => {
@@ -360,7 +381,7 @@ describe('AI 批改', () => {
     await doQuiz(t, S1, exp, true);
     t.setAi(() => new Error('AI 服務忙碌（429），改由老師批改'));
     const r = await t.upload(S1, exp.expId, exp.steps[3].id);
-    expect(r.ai).toEqual({ ok: false, published: false });
+    expect(r.ai).toEqual({ ok: false, published: false, retake: false });
     const uploadId = r.photo.rounds[0].uploadId;
     expect((await t.ok(TEACHER, 'getUpload', { uploadId })).ai.error).toContain('429');
     t.setAi(() => ({ nope: 1 }));

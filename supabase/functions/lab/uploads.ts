@@ -70,7 +70,20 @@ export const studentRounds = (rounds: Row[]) => rounds.map(u => ({
   status: u.grade_status === 'published' ? 'published' : 'pending',
   aiMode: u.grading_mode === 'ai' || u.grading_mode === 'ai_review',
   result: u.grade_status === 'published' ? publicGrade(u.final_result) : null,
+  retake: retakeHint(u),
 }));
+
+/**
+ * AI 看不清楚照片（有項目「無法判讀」）而老師還沒動手批改 → 馬上告訴學生請重拍（只給 AI 的評語，不給分數）。
+ * 老師還沒批改前學生本來就能換照片，所以重拍會取代這次上傳。
+ */
+export function retakeHint(u: Row) {
+  const ai = u.ai_result;
+  if (u.grade_status !== 'pending' || !ai?.ok) return null;
+  const bad = (ai.items || []).filter((x: Row) => x.result === '無法判讀');
+  if (!bad.length) return null;
+  return { message: String(ai.overall || '照片看不清楚，請重新拍照上傳。'), items: bad.map((x: Row) => ({ name: x.name, comment: x.comment })) };
+}
 
 /** 給學生看的批改結果：不帶老師 email，只說是 AI 還是老師 */
 const publicGrade = (r: Row | null) => r && { ...r, gradedBy: r.gradedBy === 'AI' ? 'AI' : 'teacher' };
@@ -115,7 +128,7 @@ export async function uploadStart(req: Req, me: Me, a: Row) {
     id, org_id: req.orgId, attempt_id: att.id, step_id: st!.id, round, replace_id: rule.replace ? last.id : null,
     count: st!.content.photoCount, expires_at: new Date(exp).toISOString(),
   }]);
-  const stepNo = e.steps.findIndex(x => x.id === st!.id) + 1;
+  const stepNo = e.steps.findIndex(x => x.id === st!.id);  // 和學生畫面一致：步驟從 0 起算
   const n = st!.content.photoCount;
   const base = [s.cls, s.seat, s.name, '步驟' + stepNo, '第' + round + '次'].map(safeName).join('_');
   const ticket = await sign(relay.secret, {
@@ -171,7 +184,7 @@ export async function uploadFinish(req: Req, me: Me, a: Row) {
   return {
     doneStepIds: done,
     photo: { rounds: studentRounds(after), ...uploadRule(st!.content, after) },
-    ai: ai ? { ok: !!ai.ok, published: after.some(u => u.id === uploadId && u.grade_status === 'published') } : null,
+    ai: ai ? { ok: !!ai.ok, published: after.some(u => u.id === uploadId && u.grade_status === 'published'), retake: !!retakeHint(after.find(u => u.id === uploadId) || {}) } : null,
   };
 }
 
