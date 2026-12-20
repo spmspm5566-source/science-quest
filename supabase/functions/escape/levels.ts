@@ -1,11 +1,13 @@
 // 關卡庫與抽題規則（純函式，測試直接呼叫）。
 // 劇情文字（章節、NPC）放這裡，學生端和教師端都從 API 拿，只維護一份。
-// 題目關（quiz）的題目從闖關系統題庫抽；接線關（circuit）的判定在學生端模擬器，這裡只記任務 id；
+// 題目關（quiz）的題目從闖關系統題庫抽；接線關（circuit）、光路關（optics）的判定在學生端模擬器，這裡只記任務 id；
 // 實體關（physical）＝學生到教室的實體道具前操作，把得到的密碼輸入平板，由伺服器比對（老師在場次設定密碼，不送到平板）。
 import type { Question } from '../_shared/core/index.ts';
 import { LETTERS, autoOK, numberKey, optionCount, optionPerm, shuffle } from '../_shared/core/index.ts';
 
-export type LevelType = 'quiz' | 'circuit' | 'physical';
+export type LevelType = 'quiz' | 'circuit' | 'optics' | 'physical';
+/** 判定在平板上的關卡（伺服器只記錄任務順序、計分、給碎片） */
+export const isSimLevel = (t: LevelType) => t === 'circuit' || t === 'optics';
 export interface CircuitTask { id: string; tag: string }
 export interface LevelDef {
   id: string;
@@ -18,7 +20,7 @@ export interface LevelDef {
   units?: string[];          // quiz：題庫單元代碼
   stages?: string[];         // quiz：題庫關卡 L1～L5
   n?: number;                // quiz：每隊題數
-  tasks?: CircuitTask[];     // circuit
+  tasks?: CircuitTask[];     // circuit、optics
   steps?: string;            // physical：給學生看的任務說明（到哪裡、做什麼）
   format?: string;           // physical：密碼格式提示，例如「4 個方向字母」
   hint?: string;             // physical：提示文字
@@ -62,6 +64,11 @@ export const CATALOG: LevelDef[] = [
     npc: '我是生態研究員 Dr. 葉。山區的 GPS 全斷了，只能靠星空、月亮和太陽判斷方位與時間，帶居民避難！',
     fragment: '27', units: ['0701', '0702', '0703'], stages: ['L1', 'L2', 'L3'], n: 6,
   },
+  {
+    id: 'light-optics', type: 'optics', chapter: '第三章　燈塔', region: 3, title: '燈塔的光路',
+    npc: '我是燈塔守護員阿海。地震把燈塔裡的鏡子和透鏡全震歪了，救援船看不到燈光！用反射和透鏡，把光重新導到該去的地方。',
+    fragment: '307', tasks: [{ id: 'O-M1', tag: '反射定律' }, { id: 'O-M2', tag: '平面鏡導光' }, { id: 'O-L1', tag: '凸透鏡聚焦' }],
+  },
   // ---------- 實體關：密碼由老師依道具設定（關卡庫不放預設密碼） ----------
   {
     id: 'magnet-physical', type: 'physical', chapter: '第一章　變電所', region: 1, title: '變壓器的磁場',
@@ -94,7 +101,7 @@ export const DEFAULT_LEVELS: SessionLevel[] = [{ id: 'elec-quiz' }, { id: 'elec-
 export function resolveLevel(s: SessionLevel): LevelDef | null {
   const d = catalogById[s.id];
   if (!d) return null;
-  if (d.type === 'circuit') return { ...d, fragment: s.fragment ?? d.fragment };
+  if (isSimLevel(d.type)) return { ...d, fragment: s.fragment ?? d.fragment };
   if (d.type === 'physical') {
     const pick = (k: 'answer' | 'steps' | 'format' | 'hint') => (s[k] != null && String(s[k]).trim() !== '' ? String(s[k]).trim() : d[k]);
     return { ...d, fragment: s.fragment ?? d.fragment, answer: pick('answer'), steps: pick('steps'), format: pick('format'), hint: pick('hint') };
