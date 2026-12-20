@@ -238,6 +238,23 @@ describe('實體關（密碼比對）', () => {
   });
 });
 
+describe('光路關（平板判定）', () => {
+  it('任務照順序、答錯扣時、做完三個任務拿碎片', async () => {
+    const t = await setup();
+    await newSession(t, { levels: [{ id: 'light-optics' }] });
+    const j = await t.ok(S1, 'join', { code: '1221-901', team: '第1組' });
+    const teamId = j.team.id;
+    expect(j.levels[0]).toMatchObject({ type: 'optics', size: 3, tasks: [{ id: 'O-M1' }, { id: 'O-M2' }, { id: 'O-L1' }] });
+    expect(await t.err(S1, 'circuit', { teamId, taskId: 'O-M2', correct: true })).toContain('隊友');
+    expect((await t.ok(S1, 'circuit', { teamId, taskId: 'O-M1', correct: false, answer: '(5,1)/' })).penalty).toBe(30);
+    expect((await t.ok(S1, 'hint', { teamId })).endsAt).toBeTruthy();
+    expect((await t.ok(S1, 'circuit', { teamId, taskId: 'O-M1', correct: true })).gained).toBe(120);
+    await t.ok(S1, 'circuit', { teamId, taskId: 'O-M2', correct: true });
+    const fin = await t.ok(S1, 'circuit', { teamId, taskId: 'O-L1', correct: true });
+    expect(fin).toMatchObject({ status: 'finish', cleared: { fragment: '307' } });
+  });
+});
+
 // 真實題庫（專案外，沒有就跳過）：關卡庫每個題目關的預設單元都抽得到足夠題數
 const REAL = path.resolve(import.meta.dirname, '../../../系統/部署資料/新版匯入/questions.json');
 describe.skipIf(!fs.existsSync(REAL))('真實題庫', () => {

@@ -4,7 +4,7 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import type { Question } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, playerOf } from './context.ts';
 import {
-  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, letterAt, levelPool, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel,
+  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, isSimLevel, letterAt, levelPool, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel,
 } from './levels.ts';
 
 export interface Settings { minutes: number; penalty: number; cooldown: number; input: boolean; reason: boolean }
@@ -74,7 +74,7 @@ const levelSize = (t: Row, L: LevelDef) => (L.type === 'quiz' ? (t.questions?.[L
 function levelInfo(L: LevelDef, t: Row, i: number) {
   return {
     id: L.id, type: L.type, chapter: L.chapter, region: L.region, title: L.title, npc: L.npc,
-    size: levelSize(t, L), tasks: L.type === 'circuit' ? L.tasks : undefined, fragment: i < t.li ? L.fragment : undefined,
+    size: levelSize(t, L), tasks: isSimLevel(L.type) ? L.tasks : undefined, fragment: i < t.li ? L.fragment : undefined,
     // 實體關只給說明與格式，密碼（answer）不送到平板
     steps: L.type === 'physical' ? L.steps || '' : undefined, format: L.type === 'physical' ? L.format || '' : undefined,
   };
@@ -275,13 +275,13 @@ export async function hint(req: Req, me: Me, a: Row) {
   return out;
 }
 
-// ---------- 接線關（學生端模擬器判定，伺服器記錄與計分） ----------
+// ---------- 接線關、光路關（學生端模擬器判定，伺服器記錄與計分） ----------
 /** args：teamId、taskId、correct、answer（導線清單）、reason */
 export async function circuit(req: Req, me: Me, a: Row) {
   const { t, s, p, levels } = await teamOf(req, me, a.teamId);
   if (t.status !== 'playing') fail(t.status === 'timeout' ? '時間到了' : '已經完成所有關卡');
   const L = levels[t.li];
-  if (!L || L.type !== 'circuit') fail('目前不是接線關');
+  if (!L || !isSimLevel(L.type)) fail('目前不是接線關或光路關');
   const task = L!.tasks![t.qi];
   if (!task || task.id !== a.taskId) fail('這個任務已經有隊友完成了，請重新整理');
   const st = normSettings(s.settings);
