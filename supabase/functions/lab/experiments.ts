@@ -4,17 +4,19 @@
 //   info   說明頁   content = { text }
 //   quiz   題目頁   content = { intro, chart }   chart = { title, xLabel, yLabel, x:[], series:[{ name, values:[], color }] } 或 null
 //   photo  照片上傳 content 見 uploads.ts normalizePhotoContent
+//   reflect 實驗推論 content 見 reflect.ts（不計分）
 // 題目：{ id, type:'single', stem, options:[], answer: 正解索引, explanation, points }
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
 import { normalizePhotoContent, photoPageResult, studentRounds, uploadRule, publicPhotoContent } from './uploads.ts';
 import { TEMPLATES } from './templates.ts';
+import { normalizeReflectContent, reflectState } from './reflect.ts';
 
-export const STEP_TYPES = ['info', 'quiz', 'photo'];
+export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect'];
 export const STATUSES = ['draft', 'open', 'closed'];
 
 export interface Question { id: string; type: 'single'; stem: string; options: string[]; answer: number; explanation: string; points: number }
-export interface Step { id: string; type: 'info' | 'quiz' | 'photo'; title: string; content: Row; questions: Question[] }
+export interface Step { id: string; type: 'info' | 'quiz' | 'photo' | 'reflect'; title: string; content: Row; questions: Question[] }
 export interface Exp {
   id: string; org_id: string; owner_email: string; title: string; tag: string; description: string; status: string;
   open_from: string; open_to: string; unlock_mode: string; classes: string[]; steps: Step[]; config: Row;
@@ -163,6 +165,7 @@ export function normalizeExp(d: Row, old?: Exp) {
     const base = { id, type: st.type, title: String(st.title).trim() };
     if (st.type === 'info') return { ...base, content: { text: String(st.content?.text || '') }, questions: [] };
     if (st.type === 'photo') return { ...base, content: normalizePhotoContent(st.content, label), questions: [] };
+    if (st.type === 'reflect') return { ...base, content: normalizeReflectContent(st.content, label), questions: [] };
     if (!Array.isArray(st.questions) || !st.questions.length) fail(label + '：至少需要一題');
     const questions: Question[] = st.questions.map((q: Row, j: number) => {
       const ql = label + ' 第 ' + (j + 1) + ' 題';
@@ -323,6 +326,7 @@ export async function getExp(req: Req, me: Me, a: Row) {
       const base: Row = { id: st.id, type: st.type, title: st.title };
       if (st.type === 'info') return { ...base, content: st.content };
       if (st.type === 'quiz') return { ...base, content: st.content, questions: st.questions.map(q => ({ id: q.id, stem: q.stem, options: q.options, points: q.points })) };
+      if (st.type === 'reflect') return { ...base, content: st.content, reflect: reflectState(st, att?.answers || {}) };
       const rounds = ups.filter(u => u.step_id === st.id);
       const rule = uploadRule(st.content, rounds);
       return { ...base, content: publicPhotoContent(st.content), photo: { rounds: studentRounds(rounds), ...rule, canUpload: open && rule.canUpload } };

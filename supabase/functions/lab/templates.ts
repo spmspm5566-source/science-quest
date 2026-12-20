@@ -40,6 +40,73 @@ export const TEMPLATES: Record<string, Row> = {
         }
       },
       {
+        // 看著自己的數據與圖表寫推論；寫不出來的可以用勾的（不計分）
+        type: 'reflect',
+        title: '實驗推論',
+        content: {
+          intro: '看著你剛剛的數據和關係圖回答。每題可以勾選（可複選），也可以在下面自己寫；兩種都用也可以。',
+          aiFeedback: true,
+          items: [
+            {
+              prompt: '從你的數據和圖表，可以推論出什麼？',
+              multi: true,
+              options: [
+                { text: '沙拉油的溫度上升得比水快' },
+                { text: '加熱時間越長，兩者溫度都越高' },
+                { text: '圖形接近直線，溫度隨時間平均上升' },
+                { text: '質量相同、加熱相同時，水比較不容易變熱（水的比熱較大）' },
+                { text: '吸收相同熱量時，溫度變化小的物質比熱較大' },
+                { text: '無法判斷', exclusive: true }
+              ]
+            },
+            {
+              prompt: '你的實驗結果符合預期嗎？',
+              multi: false,
+              options: [
+                { text: '符合' },
+                { text: '大致符合，但有幾個數據怪怪的' },
+                { text: '不符合' },
+                { text: '無法判斷', exclusive: true }
+              ]
+            },
+            {
+              prompt: '如果有誤差，可能是哪裡造成的？',
+              multi: true,
+              options: [
+                { text: '變因：兩杯的質量不完全相同' },
+                { text: '變因：起始溫度不同' },
+                { text: '變因：火力不穩定，或兩杯加熱的火力不同' },
+                { text: '變因：燒杯大小或材質不同' },
+                { text: '變因：沒有攪拌，液體上下溫度不均勻' },
+                { text: '變因：散熱情況不同（有風、室溫不同）' },
+                { text: '操作：溫度計碰到杯底或杯壁' },
+                { text: '操作：讀刻度時沒有平視，或讀錯刻度' },
+                { text: '操作：計時和讀數沒有同時進行' },
+                { text: '操作：溫度計沒有回到室溫就再使用' },
+                { text: '操作：記錄或抄寫時寫錯數字' },
+                { text: '無明顯誤差', exclusive: true },
+                { text: '無法判斷', exclusive: true }
+              ]
+            },
+            {
+              prompt: '如果再做一次，要怎麼改進？',
+              multi: true,
+              options: [
+                { text: '用天平秤準質量' },
+                { text: '等兩杯的起始溫度相同再開始加熱' },
+                { text: '用同一個熱源、固定火力' },
+                { text: '邊加熱邊輕輕攪拌' },
+                { text: '把溫度計固定在液體中間' },
+                { text: '分工合作，一人計時、一人讀數，或用錄影輔助' },
+                { text: '重複做幾次，取平均值' },
+                { text: '無', exclusive: true },
+                { text: '無法判斷', exclusive: true }
+              ]
+            }
+          ]
+        }
+      },
+      {
         type: 'quiz',
         title: '觀念題（第 1 頁）',
         content: { intro: '依照實驗設計回答下列問題。', chart: null },

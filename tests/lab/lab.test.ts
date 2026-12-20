@@ -15,7 +15,7 @@ async function openTemplate(t: Awaited<ReturnType<typeof setup>>, steps?: unknow
   const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
   const e = await t.ok(TEACHER, 'getExpT', { expId: id });
   // 範本自帶的照片步驟拿掉，讓各測試用自己的照片步驟（固定排在題目之後）
-  const base = e.steps.filter((s: any) => s.type !== 'photo');
+  const base = e.steps.filter((s: any) => s.type === 'info' || s.type === 'quiz');   // 推論步驟也拿掉
   await t.ok(TEACHER, 'saveExp', { exp: { ...e, classes: ['810', '999'], status: 'open', steps: steps ? [...base, ...steps] : base } });
   return { id, exp: await t.ok(TEACHER, 'getExpT', { expId: id }) };
 }
@@ -68,10 +68,11 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     expect(e.title).toBe(TEMPLATES.heat51.title);
-    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'photo', 'quiz', 'quiz']);   // 先做實驗拍照，再做題目
+    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'photo', 'reflect', 'quiz', 'quiz']);   // 先做實驗拍照，再做題目
     expect(e.steps[1].content.gradingMode).toBe('ai');
-    expect(e.steps[2].questions[1].answer).toBe(1);
-    expect(e.steps[3].content.chart.series).toHaveLength(2);
+    expect(e.steps[2].content.items).toHaveLength(4);
+    expect(e.steps[3].questions[1].answer).toBe(1);
+    expect(e.steps[4].content.chart.series).toHaveLength(2);
     await t.db.insert('org_members', [{ org_id: t.orgId, email: 'other@school.test', name: '李老師', role: 'teacher' }]);
     expect(await t.err('other@school.test', 'getExpT', { expId: id })).toContain('不是你的實驗');
     expect(await t.ok('other@school.test', 'listExps')).toHaveLength(0);
@@ -83,10 +84,10 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     const bad = structuredClone(e);
-    bad.steps[2].questions[0].answer = 9;
+    bad.steps[3].questions[0].answer = 9;
     expect(await t.err(TEACHER, 'saveExp', { exp: bad })).toContain('請選擇正確答案');
     const bad2 = structuredClone(e);
-    bad2.steps[3].content.chart.series[0].values.pop();
+    bad2.steps[4].content.chart.series[0].values.pop();
     expect(await t.err(TEACHER, 'saveExp', { exp: bad2 })).toContain('數值個數');
     expect(await t.err(TEACHER, 'saveExp', { exp: { ...e, steps: [photoStep({ photoCount: 4 })] } })).toContain('1～3 張');
     expect(await t.err(TEACHER, 'saveExp', { exp: { ...e, steps: [photoStep({ maxRetries: 5 })] } })).toContain('0～3 次');

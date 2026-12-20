@@ -141,6 +141,32 @@ async function callGrader(req: Req, set: Settings, c: Row, images: { mime: strin
   return normalizeAi(c, out!, String(msg.model || set.model), set.threshold, req.iso);
 }
 
+/**
+ * 通用：檢查額度 → 呼叫 AI → 記用量 → 解析 JSON（實驗推論回饋、選項草稿用）。失敗丟出給人看的原因。
+ */
+export async function askAiJson(req: Req, o: { system: string; text: string; images?: { mime: string; data: string }[]; schema: Row; maxTokens?: number }) {
+  const set = await aiSettings(req);
+  await precheck(req, set);
+  const msg = await req.ctx.ai.create(withFallback(set.model, {
+    model: set.model,
+    max_tokens: o.maxTokens || 8000,
+    system: o.system,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: o.schema } },
+    messages: [{
+      role: 'user',
+      content: [
+        ...(o.images || []).map(im => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } })),
+        { type: 'text', text: o.text },
+      ],
+    }],
+  }));
+  await addTokens(req, msg.usage);
+  let out: Row | null = null;
+  try { out = JSON.parse(replyText(msg)); } catch (e) { if (e instanceof Error && e.name !== 'SyntaxError') throw e; }
+  if (!out || typeof out !== 'object') fail('AI 回覆格式不正確');
+  return { out: out!, model: String(msg.model || set.model) };
+}
+
 /** 把 AI 回覆對齊規準並算分，判斷要不要老師覆核 */
 export function normalizeAi(c: Row, out: Row, model: string, threshold: number, at: string) {
   const items = c.rubric.map((r: Row, i: number) => {

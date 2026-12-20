@@ -6,6 +6,7 @@ import { type Ctx, type Me, Req, UserError, fail } from './context.ts';
 import * as E from './experiments.ts';
 import * as U from './uploads.ts';
 import * as A from './ai.ts';
+import * as R from './reflect.ts';
 
 export interface Call { action: string; args?: Row; as?: string }
 type Fn = (req: Req, me: Me, a: Row) => Promise<unknown>;
@@ -14,11 +15,13 @@ const ACTIONS: Record<string, Fn> = {
   // 學生
   myExps: E.myExps, getExp: E.getExp, completeInfo: E.completeInfo, saveAnswers: E.saveAnswers, submit: E.submit,
   uploadStart: U.uploadStart, uploadFinish: U.uploadFinish, photoTicket: U.photoTicket,
+  saveReflect: R.saveReflect, reflectFeedback: R.reflectFeedback,
   // 老師（每個函式自己檢查 requireTeacher／requireOwner）
   classes: E.classes, listExps: E.listExps, getExpT: E.getExpT, saveExp: E.saveExp, setStatus: E.setStatus, copyExp: E.copyExp,
   deleteExp: E.deleteExp, templates: E.templates, fromTemplate: E.fromTemplate, expProgress: E.expProgress,
   listUploads: U.listUploads, getUpload: U.getUpload, gradeUpload: U.gradeUpload, publishUploads: U.publishUploads,
   trialGrade: A.trialGrade, retryAi: A.retryAi, defaultRubric: A.defaultRubric,
+  reflectReport: R.reflectReport, reflectDraft: R.reflectDraft,
   // 系統管理者
   getAiSettings: A.getAiSettings, saveAiSettings: A.saveAiSettings, testAi: A.testAi,
 };
