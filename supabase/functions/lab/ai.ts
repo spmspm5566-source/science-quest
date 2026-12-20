@@ -19,7 +19,7 @@ const FALLBACK_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5'
 export const DEFAULT_PHOTO_RUBRIC = [
   { name: '照片清楚完整', check: '整張紀錄頁都有拍到，字跡可辨認，沒有嚴重反光或模糊。', points: 1 },
   { name: '手繪關係圖', check: '手繪圖有標示座標軸名稱與單位，刻度合理，描點位置正確並連線。', points: 2 },
-  { name: '圖與數據一致', check: '手繪圖的點和學生的實驗數據（系統輸入或紀錄頁上的數字）一致。', points: 2 },
+  { name: '圖與數據一致', check: '紀錄頁上的數字與手繪圖的點，都要和學生在系統輸入的數據一致（系統沒有輸入數據時，才對照紀錄頁上的數字）；物質、時間或數值明顯對不上就判需修正。', points: 2 },
 ];
 
 // ---------- 設定與用量 ----------
@@ -96,6 +96,11 @@ const SCHEMA = {
   required: ['items', 'summary', 'overall', 'confidence'],
   additionalProperties: false,
 };
+
+/** 有系統數據時，提醒 AI 以系統數據為準，照片對不上要判需修正 */
+function withDataCheck(t: string) {
+  return t ? t + '\n以上系統數據為準：照片上的數據表或手繪圖若和它對不上（物質、時間點或數值不同），和「數據一致」有關的項目請判「需修正」，並在評語指出哪裡不同。' : '';
+}
 
 function userText(c: Row, extra = '') {
   const lines = ['以上是學生上傳的實驗紀錄照片（共 ' + c.photoCount + ' 張）。'];
@@ -209,7 +214,7 @@ export async function aiGradeUpload(req: Req, uploadId: string, forceReview = fa
   try {
     await precheck(req, set);
     const imgs = await req.ctx.relay.get((u.files || []).map((f: Row) => f.id));
-    ai = await callGrader(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), dataText(e, att.answers || {}));
+    ai = await callGrader(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, att.answers || {})));
   } catch (err) {
     ai = { ok: false, error: errMsg(err), at: req.iso };
   }
