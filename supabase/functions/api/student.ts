@@ -517,6 +517,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
     id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, roster_id: s.rosterId, name: s.name, group_no: s.group, seat: s.seat,
     unit, stage, attempt_no: no, kind, total, correct, revealed: revealed.length, score, passed, mode, helper: mode === 'helped' ? helper : '',
     status_after: next, scene: s.scene, scene_class: s.scene === SCENE.ELITE || s.scene === SCENE.SUMMER ? s.sceneCls : '', cls: s.cls, term: termNow(req.now),
+    duration_s: act.created_at ? Math.max(0, Math.round((req.now - Date.parse(act.created_at)) / 1000)) : null,   // 判斷交卷太快（課堂監看）
   };
   await req.db.insert('quest_attempts', [attempt]);
   await req.db.insert('attempt_items', items);

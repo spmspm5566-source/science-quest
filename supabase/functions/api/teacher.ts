@@ -13,11 +13,11 @@ import {
 import { type Me, History, checkGroup, commonIds, gradeOf, qFigs, recordsOf, toAttempt, toDetail, unlockCoop, wrongOf } from './student.ts';
 
 /** 截斷題幹前先拿掉底線標記，避免切在 <u> 中間 */
-const noU = (s: string) => s.replace(/<\/?u>/g, '').replace(/\[\[.*?\]\]/g, '（圖）');   // 清單只顯示前 60 字，圖標記換成（圖）
+export const noU = (s: string) => s.replace(/<\/?u>/g, '').replace(/\[\[.*?\]\]/g, '（圖）');   // 清單只顯示前 60 字，圖標記換成（圖）
 
 export const LIVE_UNIT = '課堂練習';
 const SLOTS = ['原班', '第八節', '菁英班', '未上課'];
-const who = (me: Me) => me.teacherName || '老師';
+export const who = (me: Me) => me.teacherName || '老師';
 
 export function requireTeacher(me: Me) { if (!me.isTeacher) fail('只有老師可以使用這個功能'); }
 export async function requireOwner(req: Req, me: Me) {
@@ -42,8 +42,8 @@ const taughtClasses = (req: Req) => unique(named(req).filter(r => !eliteOnly(r))
 const eliteClasses = (req: Req) => unique(named(req).map(r => clsKey(r.elite_class)).filter(Boolean)).sort(cmpCls);
 
 // ---------- 檢視範圍：「原班|301」「第八節|301」「菁英班|二菁」「暑期輔導|暑期201」「全部」 ----------
-type View = { scene: string; cls: string } | null;
-const viewParse = (view: string): View => { if (!view || view === '全部') return null; const p = view.split('|'); return { scene: p[0], cls: p[1] || '' }; };
+export type View = { scene: string; cls: string } | null;
+export const viewParse = (view: string): View => { if (!view || view === '全部') return null; const p = view.split('|'); return { scene: p[0], cls: p[1] || '' }; };
 /** 作答紀錄落在這個檢視的條件 */
 function viewWhere(v: View): Row {
   if (!v) return {};
@@ -69,7 +69,7 @@ async function views(req: Req) {
   return v;
 }
 /** 沒指定檢視：最近切換的第八節、菁英班；否則第一個班 */
-async function pickView(req: Req, view: unknown) {
+export async function pickView(req: Req, view: unknown) {
   const vs = await views(req);
   let key = String(view || '');
   if (!vs.some(v => v.key === key)) {
@@ -83,20 +83,20 @@ async function pickView(req: Req, view: unknown) {
   return { views: vs, view: key, v: viewParse(key), label: vs.find(x => x.key === key)?.label || '' };
 }
 /** 這個檢視下學生的代碼：暑期班用暑期身分 */
-const viewKey = (r: Row, v: View) => r.id + (v?.scene === SCENE.SUMMER ? SUMMER_TAG : '');
-function viewSeat(r: Row, v: View) {
+export const viewKey = (r: Row, v: View) => r.id + (v?.scene === SCENE.SUMMER ? SUMMER_TAG : '');
+export function viewSeat(r: Row, v: View) {
   if (v?.scene === SCENE.ELITE && r.elite_seat) return seatKey(r.elite_seat);
   if (v?.scene === SCENE.SUMMER && r.summer_seat) return seatKey(r.summer_seat);
   return seatKey(r.seat);
 }
-function viewGroup(req: Req, r: Row, v: View) {
+export function viewGroup(req: Req, r: Row, v: View) {
   const scene = v && (v.scene === SCENE.ELITE || v.scene === SCENE.SUMMER) ? v.scene : SCENE.CLASS;
   const cls = scene === SCENE.CLASS ? clsKey(r.cls) : v!.cls;
   const g = req.groupRows(scene, cls).find(x => x.student_key === viewKey(r, v));
   return { scene, cls, group: g ? String(g.group_no) : '', role: g ? String(g.role || '') : '', gk: g ? gKey(scene, cls, String(g.group_no)) : '' };
 }
 /** 檢視範圍內的學生；第八節＝名單有標的學生＋曾在這班第八節作答的學生 */
-async function viewStudents(req: Req, v: View, withInactive = false) {
+export async function viewStudents(req: Req, v: View, withInactive = false) {
   const roster = named(req).filter(r => withInactive || !inactiveNote(r));
   if (!v) return roster;
   if (v.scene === SCENE.ELITE) return roster.filter(r => clsKey(r.elite_class) === v.cls);
@@ -112,20 +112,20 @@ async function viewStudents(req: Req, v: View, withInactive = false) {
   return inCls.filter(r => r.eighth || d.has(r.id));
 }
 const special = (v: View) => !!v && (v.scene === SCENE.ELITE || v.scene === SCENE.SUMMER);
-const grouped = (v: View) => !!v && v.scene !== SCENE.EIGHTH && !(v.scene === SCENE.SUMMER && v.cls === SUMMER_SELF);
-const groupNum = (g: string) => { const n = Number(String(g).replace(/[第組\s]/g, '')); return g === '' || isNaN(n) ? 9999 : n; };
-function sortStudents(req: Req, list: Row[], v: View) {
+export const grouped = (v: View) => !!v && v.scene !== SCENE.EIGHTH && !(v.scene === SCENE.SUMMER && v.cls === SUMMER_SELF);
+export const groupNum = (g: string) => { const n = Number(String(g).replace(/[第組\s]/g, '')); return g === '' || isNaN(n) ? 9999 : n; };
+export function sortStudents(req: Req, list: Row[], v: View) {
   return list.map(r => ({ r, g: viewGroup(req, r, v) })).sort((a, b) =>
     (grouped(v) ? groupNum(a.g.group) - groupNum(b.g.group) : 0)
     || (special(v) ? Number(viewSeat(a.r, v)) - Number(viewSeat(b.r, v)) : 0)
     || cmpCls(clsKey(a.r.cls), clsKey(b.r.cls)) || Number(a.r.seat) - Number(b.r.seat));
 }
-function person(req: Req, key: string, v: View) {
+export function person(req: Req, key: string, v: View) {
   const r = req.rosterOfKey(key);
   if (!r) return { key, group: '', seat: 0, name: key };
   return { key, group: grouped(v) ? viewGroup(req, r, v).group : clsKey(r.cls) + '班', seat: Number(viewSeat(r, v)) || 0, name: String(r.name) };
 }
-const misOf = (req: Req, code: string) => {
+export const misOf = (req: Req, code: string) => {
   if (!code) return null;
   const m = req.bank.mis[code];
   return { code, name: m?.name || code, idea: m?.student_idea || '', correct: m?.correct_idea || '' };
@@ -256,6 +256,7 @@ export async function teacherItem(req: Req, me: Me, a: Row) {
     const ids = new Set((await req.db.select('quest_attempts', { org_id: req.orgId, unit: [q.unit, LIVE_UNIT], ...viewWhere(v) }, { columns: 'id' })).map(x => x.id));
     det = det.filter(d => ids.has(d.attemptId));
   }
+  if (a.since) det = det.filter(d => d.at >= Date.parse(String(a.since)));   // 課堂監看：只算這節課
   const people = (keys: string[]) => unique(keys).map(k => person(req, k, v));
   const options = q.form === 'single' ? q.options.map((o, i) => {
     const L = LETTERS[i], right = L === q.answer.trim(), picked = det.filter(d => d.given === L);

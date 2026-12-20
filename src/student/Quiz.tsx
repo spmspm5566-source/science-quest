@@ -4,6 +4,7 @@ import { call } from '../api.ts';
 import type { ClozeGroup, Paper, PaperItem, RevealInfo, SubmitResult } from '../types.ts';
 import { Btn, Card, Figs, Imgs, Input, Modal, Muted, cx, errMsg, stageName, useUi, Rich } from '../ui.tsx';
 import { ClozeFig } from './MoonFigs.tsx';
+import { askHelp, leaveQuiz, reportProgress, useHelpNow } from './Live.tsx';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const KIND_LABEL: Record<string, string> = { practice: '重複練習', wrong: '錯題加強', review: '綜合複習', prep: '練習時間（不計分、不影響過關）' };
@@ -30,8 +31,15 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
   useEffect(() => { localStorage.setItem(store, JSON.stringify(ans)); }, [ans, store]);
   const set = (qid: string, v: unknown) => setAns(a => ({ ...a, [qid]: v }));
   // 看過答案／提示的題目已經不計分，也算處理完（稽核 CTRL-08）
+  const hs = useHelpNow();
+  const help = async () => {
+    try { await askHelp(hs.help); toast(hs.help ? '已取消求助' : '已通知老師和組長，請稍等'); } catch (e) { toast(errMsg(e)); }
+  };
   const done = paper.items.filter(it => revealed[it.qid] || isAnswered(it, ans[it.qid])).length;
   const total = paper.items.length;
+  // 課堂監看：老師看得到寫到第幾題（不送答案）
+  useEffect(() => { reportProgress(paper.attemptId, done); }, [paper.attemptId, done]);
+  useEffect(() => () => leaveQuiz(), []);
 
   const reveal = async (it: PaperItem) => {
     const what = paper.canReveal ? '看答案' : '看提示';
@@ -78,6 +86,7 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
             <div className="text-sm text-muted">已作答 {done} / {total}</div>
             <div className="h-2 overflow-hidden rounded bg-slate-200"><div className="h-full bg-brand" style={{ width: (total ? done / total * 100 : 0) + '%' }} /></div>
           </div>
+          {hs.monitor && <Btn kind={hs.help ? 'warn' : 'ghost'} className={hs.help ? '' : 'border-2 border-brand'} onClick={help}>{hs.help ? '🙋 取消求助' : '🙋 求助'}</Btn>}
           <Btn kind="ghost" className="border-2 border-brand" onClick={onLeave}>← 離開</Btn>
           <Btn disabled={busy} onClick={tryFinish}>交卷</Btn>
         </div>
