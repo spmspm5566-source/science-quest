@@ -4,7 +4,7 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import type { Question } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, playerOf } from './context.ts';
 import {
-  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, letterAt, levelPool, optionPerm, quizPoints, resolveLevel,
+  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, letterAt, levelPool, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel,
 } from './levels.ts';
 
 export interface Settings { minutes: number; penalty: number; cooldown: number; input: boolean; reason: boolean }
@@ -68,13 +68,15 @@ async function ensureQuestions(req: Req, t: Row, levels: LevelDef[]) {
 }
 
 /** 目前這關要做幾題／幾個任務 */
-const levelSize = (t: Row, L: LevelDef) => (L.type === 'quiz' ? (t.questions?.[L.id] || []).length : (L.tasks || []).length);
+const levelSize = (t: Row, L: LevelDef) => (L.type === 'quiz' ? (t.questions?.[L.id] || []).length : L.type === 'physical' ? 1 : (L.tasks || []).length);
 
 /** 公開的關卡資訊（碎片只給已取得的） */
 function levelInfo(L: LevelDef, t: Row, i: number) {
   return {
     id: L.id, type: L.type, chapter: L.chapter, region: L.region, title: L.title, npc: L.npc,
     size: levelSize(t, L), tasks: L.type === 'circuit' ? L.tasks : undefined, fragment: i < t.li ? L.fragment : undefined,
+    // 實體關只給說明與格式，密碼（answer）不送到平板
+    steps: L.type === 'physical' ? L.steps || '' : undefined, format: L.type === 'physical' ? L.format || '' : undefined,
   };
 }
 
@@ -238,13 +240,13 @@ export async function answer(req: Req, me: Me, a: Row) {
   };
 }
 
-/** 提示：第一次看扣一半的時間。題目關＝觀念名稱＋刪去一個錯的選項；接線關的提示文字在學生端 */
+/** 提示：第一次看扣一半的時間。題目關＝觀念名稱＋刪去一個錯的選項；接線關的提示文字在學生端；實體關＝老師設定的提示 */
 export async function hint(req: Req, me: Me, a: Row) {
   const { t, s, p, levels } = await teamOf(req, me, a.teamId);
   if (t.status !== 'playing') fail('遊戲已經結束');
   const L = levels[t.li];
   if (!L) fail('目前沒有關卡');
-  const id = L!.type === 'quiz' ? (t.questions?.[L!.id] || [])[t.qi] : L!.tasks?.[t.qi]?.id;
+  const id = L!.type === 'quiz' ? (t.questions?.[L!.id] || [])[t.qi] : L!.type === 'physical' ? L!.id : L!.tasks?.[t.qi]?.id;
   if (!id) fail('目前沒有題目');
   const st = normSettings(s.settings);
   if (!(t.hinted || []).includes(id)) {
@@ -252,6 +254,7 @@ export async function hint(req: Req, me: Me, a: Row) {
     await logEv(req, t, p.key, 'hint', { level: L!.id, qid: id });
   }
   const out: Row = { endsAt: Date.parse(t.ends_at), text: '' };
+  if (L!.type === 'physical') out.text = L!.hint || '仔細看任務卡，或請老師給一點線索。';
   if (L!.type === 'quiz') {
     const bank = await req.bank();
     const q = bank.byId[id!];
@@ -290,6 +293,30 @@ export async function circuit(req: Req, me: Me, a: Row) {
     return { correct: false, penalty: st.penalty, cooldown: st.cooldown, endsAt: Date.parse(t.ends_at) };
   }
   const gained = circuitPoints((t.wrong || {})[task.id] || 0);
+  const cleared = await advance(req, t, levels, p.key, L!, gained);
+  return { correct: true, gained, score: t.score, cleared, status: t.status, li: t.li, qi: t.qi };
+}
+
+// ---------- 實體關（學生輸入道具上得到的密碼，伺服器比對） ----------
+/** args：teamId、levelId（防止兩台平板對不同關）、answer（密碼）、reason */
+export async function physical(req: Req, me: Me, a: Row) {
+  const { t, s, p, levels } = await teamOf(req, me, a.teamId);
+  if (t.status !== 'playing') fail(t.status === 'timeout' ? '時間到了' : '已經完成所有關卡');
+  const L = levels[t.li];
+  if (!L || L.type !== 'physical') fail('目前不是實體關');
+  if (a.levelId && a.levelId !== L!.id) fail('這一關已經有隊友完成了，請重新整理');
+  if (!normCode(L!.answer)) fail('老師還沒設定這一關的密碼，請找老師');
+  const given = normCode(a.answer);
+  if (!given) fail('請輸入密碼');
+  const st = normSettings(s.settings);
+  const reason = checkReason(st, a.reason);
+  const ok = given === normCode(L!.answer);
+  await logEv(req, t, p.key, 'attempt', { level: L!.id, qid: L!.id, tag: L!.title, answer: String(a.answer ?? '').trim(), correct: ok, reason });
+  if (!ok) {
+    await wrongOnce(req, t, L!.id, st.penalty);
+    return { correct: false, penalty: st.penalty, cooldown: st.cooldown, endsAt: Date.parse(t.ends_at) };
+  }
+  const gained = physicalPoints((t.wrong || {})[L!.id] || 0);
   const cleared = await advance(req, t, levels, p.key, L!, gained);
   return { correct: true, gained, score: t.score, cleared, status: t.status, li: t.li, qi: t.qi };
 }

@@ -1,10 +1,11 @@
 // 關卡庫與抽題規則（純函式，測試直接呼叫）。
 // 劇情文字（章節、NPC）放這裡，學生端和教師端都從 API 拿，只維護一份。
-// 題目關（quiz）的題目從闖關系統題庫抽；接線關（circuit）的判定在學生端模擬器，這裡只記任務 id。
+// 題目關（quiz）的題目從闖關系統題庫抽；接線關（circuit）的判定在學生端模擬器，這裡只記任務 id；
+// 實體關（physical）＝學生到教室的實體道具前操作，把得到的密碼輸入平板，由伺服器比對（老師在場次設定密碼，不送到平板）。
 import type { Question } from '../_shared/core/index.ts';
 import { LETTERS, autoOK, numberKey, optionCount, optionPerm, shuffle } from '../_shared/core/index.ts';
 
-export type LevelType = 'quiz' | 'circuit';
+export type LevelType = 'quiz' | 'circuit' | 'physical';
 export interface CircuitTask { id: string; tag: string }
 export interface LevelDef {
   id: string;
@@ -18,10 +19,17 @@ export interface LevelDef {
   stages?: string[];         // quiz：題庫關卡 L1～L5
   n?: number;                // quiz：每隊題數
   tasks?: CircuitTask[];     // circuit
+  steps?: string;            // physical：給學生看的任務說明（到哪裡、做什麼）
+  format?: string;           // physical：密碼格式提示，例如「4 個方向字母」
+  hint?: string;             // physical：提示文字
+  answer?: string;           // physical：正確密碼（只在伺服器與教師端，不送到平板）
 }
 
 /** 場次裡的一關：老師可以改題目來源、題數、碎片 */
-export interface SessionLevel { id: string; units?: string[]; stages?: string[]; n?: number; fragment?: string }
+export interface SessionLevel {
+  id: string; units?: string[]; stages?: string[]; n?: number; fragment?: string;
+  answer?: string; steps?: string; format?: string; hint?: string;   // physical：老師依當天道具設定
+}
 
 export const CATALOG: LevelDef[] = [
   {
@@ -54,6 +62,30 @@ export const CATALOG: LevelDef[] = [
     npc: '我是生態研究員 Dr. 葉。山區的 GPS 全斷了，只能靠星空、月亮和太陽判斷方位與時間，帶居民避難！',
     fragment: '27', units: ['0701', '0702', '0703'], stages: ['L1', 'L2', 'L3'], n: 6,
   },
+  // ---------- 實體關：密碼由老師依道具設定（關卡庫不放預設密碼） ----------
+  {
+    id: 'magnet-physical', type: 'physical', chapter: '第一章　變電所', region: 1, title: '變壓器的磁場',
+    npc: '變壓器旁的指北針全亂了！用電流磁效應教具，依任務卡改變電流方向，看指北針偏向哪裡，組出方向密碼。',
+    fragment: '81', steps: '到「變電所」桌，依任務卡接上電流磁效應教具，記下每一次指北針 N 極指的方向。',
+    format: '方向字母 N／E／S／W，依任務卡順序，例如 NESW', hint: '右手定則：拇指指電流方向，四指彎曲的方向就是磁場方向。',
+  },
+  {
+    id: 'electrolyte-physical', type: 'physical', chapter: '第二章　淨水廠', region: 2, title: '電解質感測器',
+    npc: '水質感測器壞了，只能用導電裝置一瓶一瓶測。哪些水溶液能讓燈泡亮？亮的瓶子編號就是密碼！',
+    fragment: '06', steps: '到「淨水廠」桌，用導電裝置測每一瓶水溶液，記下讓燈泡發亮的瓶子編號。',
+    format: '燈泡會亮的瓶子編號，由小到大，例如 135', hint: '電解質溶在水中會解離出離子，離子能導電。',
+  },
+  {
+    id: 'rgb-physical', type: 'physical', chapter: '第三章　燈塔', region: 3, title: '求救訊號的顏色',
+    npc: '救援船只認得特定顏色的燈號。用三原色 LED 調出任務卡上的色光，顏色對應的數字就是密碼！',
+    fragment: '45', steps: '到「燈塔」桌，依任務卡用 RGB LED 教具混出指定色光，對照顏色密碼表寫下數字。',
+    format: '依任務卡順序寫下數字', hint: '色光三原色是紅、綠、藍；紅＋綠＝黃、綠＋藍＝青、紅＋藍＝洋紅、三色＝白。',
+  },
+  {
+    id: 'custom-physical', type: 'physical', chapter: '特別任務', region: 0, title: '神祕道具箱',
+    npc: '指揮中心送來一個上鎖的道具箱，線索就藏在教室裡。找到密碼，輸入平板！',
+    fragment: '9', steps: '依老師的說明找到道具，解出密碼。', format: '', hint: '',
+  },
 ];
 export const catalogById: Record<string, LevelDef> = Object.fromEntries(CATALOG.map(l => [l.id, l]));
 export const DEFAULT_LEVELS: SessionLevel[] = [{ id: 'elec-quiz' }, { id: 'elec-circuit' }];
@@ -63,6 +95,10 @@ export function resolveLevel(s: SessionLevel): LevelDef | null {
   const d = catalogById[s.id];
   if (!d) return null;
   if (d.type === 'circuit') return { ...d, fragment: s.fragment ?? d.fragment };
+  if (d.type === 'physical') {
+    const pick = (k: 'answer' | 'steps' | 'format' | 'hint') => (s[k] != null && String(s[k]).trim() !== '' ? String(s[k]).trim() : d[k]);
+    return { ...d, fragment: s.fragment ?? d.fragment, answer: pick('answer'), steps: pick('steps'), format: pick('format'), hint: pick('hint') };
+  }
   return {
     ...d, fragment: s.fragment ?? d.fragment,
     units: s.units?.length ? s.units : d.units, stages: s.stages?.length ? s.stages : d.stages,
@@ -146,3 +182,11 @@ export { optionPerm };
 // ---------- 計分（設計概念.md 第 5 節） ----------
 export const quizPoints = (wrong: number) => Math.max(25, 100 - 25 * wrong);
 export const circuitPoints = (wrong: number) => Math.max(50, 150 - 30 * wrong);
+export const physicalPoints = circuitPoints;
+
+// ---------- 實體關密碼比對 ----------
+/** 全形轉半形、去空白與「-／,」、英文轉大寫：學生打「n e s w」「ＮＥＳＷ」「1-3-5」都算同一組 */
+export function normCode(v: unknown): string {
+  return String(v ?? '').replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[\s\u3000\-－,，、.。/]/g, '').toUpperCase();
+}

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { S1, S2, S3, TEACHER, UNBOUND, setup } from './harness.ts';
-import { CATALOG, inputSpec, levelPool } from '../../supabase/functions/escape/levels.ts';
+import { CATALOG, inputSpec, levelPool, normCode } from '../../supabase/functions/escape/levels.ts';
 import { rowToQuestion } from '../../supabase/functions/api/context.ts';
 
 vi.setConfig({ testTimeout: 30_000 });   // 每個案例都重建 PGlite
@@ -194,6 +194,47 @@ describe('闖關流程', () => {
     expect((await t.ok(S1, 'join', { code: '1221-901', team: 'A' })).resumed).toBe(false);
     await t.ok(TEACHER, 'deleteSession', { id: sid });
     expect(await t.db.select('escape_teams', {})).toHaveLength(0);
+  });
+});
+
+describe('實體關（密碼比對）', () => {
+  it('密碼必填、不送到平板、寬鬆比對、扣時、提示、老師看得到正解', async () => {
+    const t = await setup();
+    expect(normCode(' n e-s，w ')).toBe('NESW');
+    expect(normCode('ＮＥＳＷ')).toBe('NESW');
+    expect(normCode('1、3、5')).toBe('135');
+    // 沒填密碼不能存
+    expect(await t.err(TEACHER, 'saveSession', { session: { code: '1221-901', levels: [{ id: 'magnet-physical' }] } })).toContain('密碼');
+    const sid = await newSession(t, { levels: [{ id: 'magnet-physical', answer: 'SENW', hint: '右手定則' }, { id: 'custom-physical', answer: '2468', steps: '找講桌下的信封', fragment: '3' }] });
+    // 老師看得到密碼；學生的狀態裡沒有
+    expect((await t.ok(TEACHER, 'listSessions'))[0].levels[0].answer).toBe('SENW');
+    const j = await t.ok(S1, 'join', { code: '1221-901', team: '第1組' });
+    const teamId = j.team.id;
+    expect(JSON.stringify(j)).not.toContain('SENW');
+    expect(JSON.stringify(j)).not.toContain('2468');
+    expect(j.levels[0]).toMatchObject({ type: 'physical', size: 1, format: expect.stringContaining('N／E／S／W') });
+    expect(j.levels[1].steps).toBe('找講桌下的信封');
+
+    expect(await t.err(S1, 'physical', { teamId, levelId: 'magnet-physical', answer: '  ' })).toContain('請輸入');
+    expect(await t.err(S1, 'physical', { teamId, levelId: 'custom-physical', answer: '2468' })).toContain('隊友');
+    expect(await t.err(S1, 'circuit', { teamId, taskId: 'E-C1', correct: true })).toContain('不是接線關');
+    const before = (await t.ok(S1, 'state', { teamId })).team.endsAt;
+    const w = await t.ok(S1, 'physical', { teamId, levelId: 'magnet-physical', answer: 'NEWS' });
+    expect(w).toMatchObject({ correct: false, penalty: 30 });
+    expect(w.endsAt).toBe(before - 30_000);
+    const h = await t.ok(S1, 'hint', { teamId });
+    expect(h.text).toBe('右手定則');
+    const r1 = await t.ok(S1, 'physical', { teamId, levelId: 'magnet-physical', answer: 's e n w' });
+    expect(r1).toMatchObject({ correct: true, gained: 120, cleared: { fragment: '81' }, li: 1 });
+    const r2 = await t.ok(S1, 'physical', { teamId, levelId: 'custom-physical', answer: '２４６８' });
+    expect(r2).toMatchObject({ correct: true, gained: 150, status: 'finish', cleared: { fragment: '3' } });
+    expect((await t.ok(S1, 'state', { teamId })).team.frags).toEqual(['81', '3']);
+
+    const p = await t.ok(TEACHER, 'progress', { id: sid });
+    expect(p.teams[0]).toMatchObject({ status: 'finish', attempts: 3, wrong: 1, hints: 1 });
+    const q = p.questions.find((x: any) => x.qid === 'magnet-physical');
+    expect(q).toMatchObject({ attempts: 2, wrong: 1, right: 'SENW' });
+    expect(q.stem).toContain('變壓器的磁場');
   });
 });
 
