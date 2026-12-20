@@ -45,12 +45,15 @@ async function usageToday(req: Req) {
 /** 目前模型對應的金鑰有沒有設定 */
 export const keyReady = (req: Req, model: string) => (isGemini(model) ? !!req.ctx.ai.hasGemini : req.ctx.ai.hasKey);
 
-async function precheck(req: Req, set: Settings) {
+async function precheck(req: Req, set: Settings, want = 1) {
   if (!keyReady(req, set.model)) fail(isGemini(set.model) ? '管理員還沒設定 Gemini 金鑰' : '管理員還沒設定 AI 金鑰');
   if (!(set.dailyLimit > 0)) fail('AI 批改目前停用（每日上限為 0）');
   const u = await usageToday(req);
-  if (Number(u.calls) >= set.dailyLimit) fail('已達今日 AI 批改上限（' + set.dailyLimit + ' 次），改由老師批改');
-  await req.db.upsert('lab_ai_usage', [{ ...u, calls: Number(u.calls) + 1 }], ['org_id', 'day']);
+  const left = set.dailyLimit - Number(u.calls);
+  if (left <= 0) fail('已達今日 AI 批改上限（' + set.dailyLimit + ' 次），改由老師批改');
+  const n = Math.min(want, left);
+  await req.db.upsert('lab_ai_usage', [{ ...u, calls: Number(u.calls) + n }], ['org_id', 'day']);
+  return n;
 }
 
 async function addTokens(req: Req, usage: Row | undefined) {
@@ -69,8 +72,13 @@ const SYSTEM_PROMPT = [
   '- 每個評分項目只能給三種結果之一：「正確」、「需修正」、「無法判讀」。',
   '- 「無法判讀」只用在照片模糊、反光、裁切或字跡無法辨認，導致這一項看不出來時；內容寫錯請給「需修正」。',
   '- 依老師指定的寬鬆度判斷；有標準答案數據時，請和學生的數據比對（實驗數據有合理誤差）。',
+  '- 絕對不要猜或編造照片上的字和數字：看不清楚的格子在 summary 寫「看不清」。照片有摩爾紋（翻拍螢幕的條紋）、模糊或反光，使數字讀不出來時，「照片清楚完整」要判「需修正」，和數字有關的項目判「無法判讀」，confidence 給 0.3 以下。',
+  '- 規準和計算有關時（例如上升溫度＝每個時間點的溫度－初溫），要用 summary 抄到的數字自己逐格算一次，再和學生寫的比對；全部算對就給「正確」，不要只憑印象說「似乎有誤」。',
+  '- 判「需修正」時，評語要指出是哪一格或哪一個點、學生寫多少、應該是多少；指不出具體錯在哪裡，就不能判「需修正」。',
+  '- 評語和結果必須一致：評語說「沒錯」「正確」就不能給「需修正」；拿不準時給「正確」並把 confidence 調低，讓老師覆核。',
   '- comment：每項一兩句，具體指出哪裡對或要怎麼改，語氣友善，寫給學生看。',
   '- summary：最先寫。照實抄下照片上看到的關鍵內容（例如紀錄表的物質名稱、時間點與數值、圖的軸名稱），只寫照片上真的看得到的，不要抄提示裡的系統數據；這是給老師覆核用的，之後的判斷要以這裡抄到的內容為依據。',
+  '- numbers：緊接在 summary 之後。依照片上紀錄表的順序（由上到下、由左到右），只列出學生在表格格子裡寫的數字，不含表頭（例如時間「0分」「半分鐘」）、單位、頁碼和圖上的刻度；看不清的格子直接略過，不要猜。沒有紀錄表就給空陣列。',
   '- overall：一句話的整體評語，寫給學生看。',
   '- confidence：0 到 1，代表你對整體判斷的把握；照片不清楚、看不懂學生寫什麼或規準難以判斷時要給低分。',
   '- items 的數量與順序必須和評分規準完全一致，name 照抄規準的項目名稱。',
@@ -82,6 +90,7 @@ const SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string' },
+    numbers: { type: 'array', items: { type: 'number' } },
     items: {
       type: 'array',
       items: {
@@ -94,7 +103,7 @@ const SCHEMA = {
     overall: { type: 'string' },
     confidence: { type: 'number' },
   },
-  required: ['summary', 'items', 'overall', 'confidence'],
+  required: ['summary', 'numbers', 'items', 'overall', 'confidence'],
   additionalProperties: false,
 };
 
@@ -127,7 +136,7 @@ function replyText(msg: Row) {
   return texts[texts.length - 1] as string;
 }
 
-async function callGrader(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[], extra = '') {
+async function callGrader(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[], extra = '', usages?: Row[]) {
   const msg = await req.ctx.ai.create(withFallback(set.model, {
     model: set.model,
     max_tokens: 16000,
@@ -141,11 +150,71 @@ async function callGrader(req: Req, set: Settings, c: Row, images: { mime: strin
       ],
     }],
   }));
-  await addTokens(req, msg.usage);
+  // 同時批兩次時先收集用量，等兩次都回來再依序記（同時寫會互相蓋掉）
+  if (usages) usages.push(msg.usage); else await addTokens(req, msg.usage);
   let out: Row | null = null;
   try { out = JSON.parse(replyText(msg)); } catch (e) { if (e instanceof Error && e.name !== 'SyntaxError') throw e; }
   if (!out || !Array.isArray(out.items)) fail('AI 回覆格式不正確');
   return normalizeAi(c, out!, String(msg.model || set.model), set.threshold, req.iso);
+}
+
+/** 從 AI 抄到的內容取出所有數字（比對兩次批改用） */
+export function summaryNumbers(s: string) {
+  return (String(s || '').match(/\d+(?:\.\d+)?/g) || []).map(Number);
+}
+
+/** 兩串數字的相符比例：相同數字（含重複次數）的個數 ÷ 較長那串的個數；兩邊都少於 3 個數字時不比（當作相符） */
+export function numbersAgreement(a: number[], b: number[]) {
+  if (a.length < 3 && b.length < 3) return 1;
+  const left = new Map<number, number>();
+  a.forEach(n => left.set(n, (left.get(n) || 0) + 1));
+  let same = 0;
+  b.forEach(n => { const k = left.get(n) || 0; if (k > 0) { same++; left.set(n, k - 1); } });
+  return same / Math.max(a.length, b.length);
+}
+
+/** 比對用的數字：優先用 AI 另外列的紀錄表數字，沒有才從 summary 抓 */
+const compareNumbers = (r: Row) => (Array.isArray(r.numbers) && r.numbers.length ? r.numbers : summaryNumbers(r.summary));
+
+export const AGREE_MIN = 0.8;
+
+/**
+ * 同一張照片同時批兩次，比對兩次抄到的數字和各項結果。
+ * 照片看不清楚時，AI 常會自己編數字，而且每次編的不一樣；兩次對不上就降信心、轉老師。
+ * 兩次都會記用量（各算一次 AI 額度）。
+ */
+async function gradeTwice(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[], extra = '') {
+  if (await precheck(req, set, 2) < 2) {
+    // 今日額度只剩一次：只批一次，交給老師確認
+    const one = await callGrader(req, set, c, images, extra);
+    one.reasons.push('今日 AI 額度只剩一次，沒有做兩次比對');
+    return { ...one, check: { agree: false, ratio: 0, summary2: '' } };
+  }
+  const usages: Row[] = [];
+  const [r1, r2] = await Promise.allSettled([callGrader(req, set, c, images, extra, usages), callGrader(req, set, c, images, extra, usages)]);
+  for (const u of usages) await addTokens(req, u);
+  if (r1.status === 'rejected' && r2.status === 'rejected') throw r1.reason;
+  if (r1.status === 'rejected' || r2.status === 'rejected') {
+    const ok = (r1.status === 'fulfilled' ? r1.value : (r2 as PromiseFulfilledResult<Awaited<ReturnType<typeof callGrader>>>).value);
+    ok.reasons.push('兩次 AI 批改只有一次成功，無法比對');
+    return { ...ok, check: { agree: false, ratio: 0, summary2: '' } };
+  }
+  const a = r1.value, b = r2.value;
+  const ratio = numbersAgreement(compareNumbers(a), compareNumbers(b));
+  const sameItems = a.items.every((x: Row, i: number) => x.result === b.items[i]?.result);
+  const agree = ratio >= AGREE_MIN && sameItems;
+  // 取比較保守的那次（分數較低），信心取兩次較低者
+  const pick = b.score < a.score ? b : a, other = pick === a ? b : a;
+  let confidence = Math.min(a.confidence, b.confidence);
+  if (ratio < AGREE_MIN) {
+    pick.reasons.push('兩次 AI 讀到的數字不一致（相符 ' + Math.round(ratio * 100) + '%），照片可能看不清楚');
+    confidence = Math.min(confidence, 0.3);
+  }
+  if (!sameItems) pick.reasons.push('兩次 AI 批改的結果不同');
+  if (confidence < set.threshold && !pick.reasons.some((r: string) => r.startsWith('AI 信心'))) {
+    pick.reasons.push('AI 信心 ' + confidence.toFixed(2) + ' 低於門檻 ' + set.threshold);
+  }
+  return { ...pick, confidence, check: { agree, ratio: Math.round(ratio * 100) / 100, summary2: other.summary } };
 }
 
 /**
@@ -189,7 +258,8 @@ export function normalizeAi(c: Row, out: Row, model: string, threshold: number, 
   if (conf < threshold) reasons.push('AI 信心 ' + conf.toFixed(2) + ' 低於門檻 ' + threshold);
   if (items.some((x: Row) => x.result === '無法判讀')) reasons.push('有項目無法判讀');
   return {
-    ok: true as const, items, summary: String(out.summary || '').trim(), overall: String(out.overall || '').trim(), confidence: conf,
+    ok: true as const, items, summary: String(out.summary || '').trim(),
+    numbers: (Array.isArray(out.numbers) ? out.numbers : []).map(Number).filter((n: number) => isFinite(n)) as number[], overall: String(out.overall || '').trim(), confidence: conf,
     score: items.reduce((s: number, x: Row) => s + x.score, 0), max: rubricMax(c.rubric), reasons, model, at, review: false,
   };
 }
@@ -213,9 +283,8 @@ export async function aiGradeUpload(req: Req, uploadId: string, forceReview = fa
   const set = await aiSettings(req);
   let ai: Row;
   try {
-    await precheck(req, set);
     const imgs = await req.ctx.relay.get((u.files || []).map((f: Row) => f.id));
-    ai = await callGrader(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, att.answers || {})));
+    ai = await gradeTwice(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, att.answers || {})));
   } catch (err) {
     ai = { ok: false, error: errMsg(err), at: req.iso };
   }
@@ -255,8 +324,7 @@ export async function trialGrade(req: Req, me: Me, a: Row) {
   });
   if (!images.length) fail('請先選擇範例照片');
   const set = await aiSettings(req);
-  await precheck(req, set);
-  const ai = await callGrader(req, set, c, images);
+  const ai = await gradeTwice(req, set, c, images);
   ai.review = c.gradingMode !== 'ai' || ai.reasons.length > 0;
   return ai;
 }

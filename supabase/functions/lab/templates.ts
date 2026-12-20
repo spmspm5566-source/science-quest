@@ -46,7 +46,7 @@ export const TEMPLATES: Record<string, Row> = {
         type: 'photo',
         title: '拍照上傳紀錄',
         content: {
-          prompt: '請把整張紀錄頁（數據表＋手繪「上升溫度－加熱時間」關係圖）直拍，字要清楚、不要反光。',
+          prompt: '請把整張紀錄頁（數據表＋手繪「上升溫度－加熱時間」關係圖）拍清楚：資料直的長就直拍，橫的寬就橫拍；字要清楚、不要反光。',
           photoCount: 1, maxRetries: 1, gradingMode: 'ai', strictness: 'normal',
           referenceData: '',
           rubric: [

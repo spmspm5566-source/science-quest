@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OWNER, S1, S2, TEACHER, UNBOUND, setup } from './harness.ts';
 import { TEMPLATES } from '../../supabase/functions/lab/templates.ts';
+import { numbersAgreement, summaryNumbers } from '../../supabase/functions/lab/ai.ts';
 
 vi.setConfig({ testTimeout: 30_000 });   // 每個案例都重建 PGlite
 
@@ -347,7 +348,8 @@ describe('AI 批改', () => {
     expect(text).toContain('水 20℃');
     expect(text).toContain('1. 紀錄表格：ΔT 計算正確');
     const u = await t.ok(OWNER, 'getAiSettings');
-    expect(u.usage).toMatchObject({ dayCalls: 1, monthCalls: 1, monthIn: 1000, monthOut: 200 });
+    expect(t.ai.calls).toHaveLength(2);   // 同一張照片批兩次比對
+    expect(u.usage).toMatchObject({ dayCalls: 2, monthCalls: 2, monthIn: 2000, monthOut: 400 });
   });
 
   it('信心低或無法判讀 → 留給老師，批改畫面帶入 AI 建議', async () => {
@@ -404,11 +406,11 @@ describe('AI 批改', () => {
     expect(r.ai.published).toBe(false);
     expect((await t.ok(TEACHER, 'getUpload', { uploadId: r.photo.rounds[0].uploadId })).ai.reasons[0]).toContain('覆核');
 
-    await t.ok(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', dailyLimit: 1, threshold: 0.6 });
+    await t.ok(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', dailyLimit: 2, threshold: 0.6 });
     await doQuiz(t, S2, exp, true);
     const r2 = await t.upload(S2, exp.expId, exp.steps[3].id);
     expect(r2.ai.ok).toBe(false);
-    expect(t.ai.calls).toHaveLength(1);
+    expect(t.ai.calls).toHaveLength(2);
   });
 
   it('試批：用未存檔的設定，不寫入資料；人工模式不呼叫 AI；預設規準', async () => {
@@ -421,7 +423,47 @@ describe('AI 批改', () => {
     const { exp } = await openTemplate(t, [photoStep()]);
     await doQuiz(t, S1, exp, true);
     await t.upload(S1, exp.expId, exp.steps[3].id);
-    expect(t.ai.calls).toHaveLength(1);
+    expect(t.ai.calls).toHaveLength(2);
     expect((await t.ok(TEACHER, 'defaultRubric')).map((r: any) => r.name)).toEqual(['照片清楚完整', '手繪關係圖', '圖與數據一致']);
+  });
+  it('批兩次比對：讀到的數字不一致 → 降信心轉老師；額度只剩一次 → 只批一次並轉老師', async () => {
+    const t = await setup();
+    let n = 0;
+    t.setAi(() => ((n++ % 2) ? { ...sure, numbers: [26, 28, 33, 39, 44, 48] } : { ...sure, numbers: [20, 22, 26, 30, 34, 38] }));
+    const { exp } = await openTemplate(t, [photoStep({ gradingMode: 'ai' })]);
+    await doQuiz(t, S1, exp, true);
+    const r = await t.upload(S1, exp.expId, exp.steps[3].id);
+    expect(r.ai).toEqual({ ok: true, published: false, retake: false });
+    const g = await t.ok(TEACHER, 'getUpload', { uploadId: r.photo.rounds[0].uploadId });
+    expect(g.ai.reasons.join()).toContain('數字不一致');
+    expect(g.ai.confidence).toBeLessThanOrEqual(0.3);
+    expect(g.ai.check.agree).toBe(false);
+
+    // 兩次結果不同（數字相同）→ 也轉老師
+    let m = 0;
+    t.setAi(() => ({ ...sure, items: [sure.items[0], { ...sure.items[1], result: (m++ % 2) ? '正確' : '需修正' }] }));
+    await doQuiz(t, S2, exp, true);
+    const r2 = await t.upload(S2, exp.expId, exp.steps[3].id);
+    expect(r2.ai.published).toBe(false);
+    const g2 = await t.ok(TEACHER, 'getUpload', { uploadId: r2.photo.rounds[0].uploadId });
+    expect(g2.ai.reasons.join()).toContain('結果不同');
+    expect(g2.ai.score).toBe(2);   // 取分數較低（較保守）的那次
+
+    // 額度只剩一次
+    t.setAi(() => sure);
+    await t.ok(OWNER, 'saveAiSettings', { model: 'claude-sonnet-5-5', dailyLimit: 5, threshold: 0.6 });
+    const before = t.ai.calls.length;
+    const s3 = await t.ok(TEACHER, 'trialGrade', { content: photoStep({ gradingMode: 'ai' }).content, images: [{ mime: 'image/jpeg', data: 'AAAA' }] });
+    expect(t.ai.calls.length - before).toBe(1);
+    expect(s3.reasons.join()).toContain('只剩一次');
+    expect(s3.review).toBe(true);
+  });
+
+  it('數字比對工具', () => {
+    expect(summaryNumbers('水 26、28.5 ℃，第 3 格')).toEqual([26, 28.5, 3]);
+    expect(numbersAgreement([1, 2, 3], [3, 2, 1])).toBe(1);
+    expect(numbersAgreement([1, 1, 2], [1, 2, 2])).toBeCloseTo(2 / 3);
+    expect(numbersAgreement([], [])).toBe(1);
+    expect(numbersAgreement([1, 2], [5])).toBe(1);   // 數字太少不比
   });
 });
