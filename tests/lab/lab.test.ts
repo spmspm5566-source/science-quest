@@ -68,11 +68,13 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     expect(e.title).toBe(TEMPLATES.heat51.title);
-    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'photo', 'reflect', 'quiz', 'quiz']);   // 先做實驗拍照，再做題目
-    expect(e.steps[1].content.gradingMode).toBe('ai');
-    expect(e.steps[2].content.items).toHaveLength(4);
-    expect(e.steps[3].questions[1].answer).toBe(1);
-    expect(e.steps[4].content.chart.series).toHaveLength(2);
+    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'data', 'photo', 'reflect', 'quiz', 'quiz']);   // 先輸入數據、拍照，再做題目
+    expect(e.steps[1].content.series.map((x: any) => x.name)).toEqual(['水', '沙拉油']);
+    expect(e.steps[2].content.gradingMode).toBe('ai');
+    expect(e.steps[2].content.rubric.map((r: any) => r.name)).not.toContain('結論');
+    expect(e.steps[3].content.items).toHaveLength(4);
+    expect(e.steps[4].questions[1].answer).toBe(1);
+    expect(e.steps[5].content.chart.series).toHaveLength(2);
     await t.db.insert('org_members', [{ org_id: t.orgId, email: 'other@school.test', name: '李老師', role: 'teacher' }]);
     expect(await t.err('other@school.test', 'getExpT', { expId: id })).toContain('不是你的實驗');
     expect(await t.ok('other@school.test', 'listExps')).toHaveLength(0);
@@ -84,10 +86,10 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     const bad = structuredClone(e);
-    bad.steps[3].questions[0].answer = 9;
+    bad.steps[4].questions[0].answer = 9;
     expect(await t.err(TEACHER, 'saveExp', { exp: bad })).toContain('請選擇正確答案');
     const bad2 = structuredClone(e);
-    bad2.steps[4].content.chart.series[0].values.pop();
+    bad2.steps[5].content.chart.series[0].values.pop();
     expect(await t.err(TEACHER, 'saveExp', { exp: bad2 })).toContain('數值個數');
     expect(await t.err(TEACHER, 'saveExp', { exp: { ...e, steps: [photoStep({ photoCount: 4 })] } })).toContain('1～3 張');
     expect(await t.err(TEACHER, 'saveExp', { exp: { ...e, steps: [photoStep({ maxRetries: 5 })] } })).toContain('0～3 次');
@@ -420,6 +422,6 @@ describe('AI 批改', () => {
     await doQuiz(t, S1, exp, true);
     await t.upload(S1, exp.expId, exp.steps[3].id);
     expect(t.ai.calls).toHaveLength(1);
-    expect((await t.ok(TEACHER, 'defaultRubric')).length).toBe(4);
+    expect((await t.ok(TEACHER, 'defaultRubric')).map((r: any) => r.name)).toEqual(['照片清楚完整', '手繪關係圖', '圖與數據一致']);
   });
 });

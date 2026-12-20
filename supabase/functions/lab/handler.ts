@@ -7,6 +7,7 @@ import * as E from './experiments.ts';
 import * as U from './uploads.ts';
 import * as A from './ai.ts';
 import * as R from './reflect.ts';
+import * as D from './data.ts';
 
 export interface Call { action: string; args?: Row; as?: string }
 type Fn = (req: Req, me: Me, a: Row) => Promise<unknown>;
@@ -15,7 +16,7 @@ const ACTIONS: Record<string, Fn> = {
   // 學生
   myExps: E.myExps, getExp: E.getExp, completeInfo: E.completeInfo, saveAnswers: E.saveAnswers, submit: E.submit,
   uploadStart: U.uploadStart, uploadFinish: U.uploadFinish, photoTicket: U.photoTicket,
-  saveReflect: R.saveReflect, reflectFeedback: R.reflectFeedback,
+  saveReflect: R.saveReflect, reflectFeedback: R.reflectFeedback, saveData: D.saveData,
   // 老師（每個函式自己檢查 requireTeacher／requireOwner）
   classes: E.classes, listExps: E.listExps, getExpT: E.getExpT, saveExp: E.saveExp, setStatus: E.setStatus, copyExp: E.copyExp,
   deleteExp: E.deleteExp, templates: E.templates, fromTemplate: E.fromTemplate, expProgress: E.expProgress,

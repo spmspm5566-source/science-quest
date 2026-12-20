@@ -8,6 +8,7 @@ import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, fail, newId, requireStudent, requireTeacher } from './context.ts';
 import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, studentExp } from './experiments.ts';
 import { askAiJson } from './ai.ts';
+import { dataText } from './data.ts';
 
 export const FEEDBACK_LIMIT = 2;
 const TEXT_MAX = 500;
@@ -104,7 +105,7 @@ export async function saveReflect(req: Req, me: Me, a: Row) {
 
 const FEEDBACK_SYSTEM = [
   '你是台灣國中自然科老師。學生剛做完實驗、上傳了實驗紀錄頁照片，接著寫下「實驗推論」。',
-  '請對照照片裡學生自己的數據與圖表，給學生回饋：',
+  '請對照學生自己的數據（系統輸入的數字與照片裡的紀錄、手繪圖），給學生回饋：',
   '- 推論是否和他自己的數據、圖表一致（例如數據其實符合預期，他卻勾不符合）。',
   '- 誤差原因是否合理、是否對應到他數據中真正怪的地方；改進方法是否能解決他提出的誤差。',
   '- 勾「無法判斷」或寫得很少的學生，給一個具體的思考方向（例如「看看你的圖，哪一條線比較陡？」）。',
@@ -148,6 +149,7 @@ export async function reflectFeedback(req: Req, me: Me, a: Row) {
   const text = [
     '實驗：' + e.title + (e.description ? '（' + e.description + '）' : ''),
     images.length ? '前面附的是學生上傳的實驗紀錄頁照片（共 ' + images.length + ' 張）。' : '（學生沒有上傳照片，或照片讀不到，只能依文字回饋。）',
+    dataText(e, att.answers),
     st.content.intro ? '老師的說明：' + st.content.intro : '',
     '', '學生的實驗推論：', answerLines(st, picks, texts),
   ].filter(x => x !== '').join('\n');

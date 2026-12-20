@@ -13,13 +13,16 @@ async function ready() {
   const e0 = await t.ok(TEACHER, 'getExpT', { expId: id });
   await t.ok(TEACHER, 'saveExp', { exp: { ...e0, classes: ['810'], status: 'open' } });
   const e = await t.ok(TEACHER, 'getExpT', { expId: id });
-  const [info, photo, rf] = e.steps;
+  const [info, data, photo, rf] = e.steps;
   expect(rf.type).toBe('reflect');
-  return { t, e, info, photo, rf, id };
+  return { t, e, info, data, photo, rf, id };
 }
 
-async function unlock(t: Awaited<ReturnType<typeof setup>>, email: string, x: { id: string; info: any; photo: any }) {
+const filled = { values: [[25, 27.5, 30, 32.5, 35, 37.5], [25, 30, 35, 40, 45, 50]], deltas: [[0, 2.5, 5, 7.5, 10, 12.5], [0, 5, 10, 15, 20, 25]] };
+
+async function unlock(t: Awaited<ReturnType<typeof setup>>, email: string, x: { id: string; info: any; data: any; photo: any }) {
   await t.ok(email, 'completeInfo', { expId: x.id, stepId: x.info.id });
+  await t.ok(email, 'saveData', { expId: x.id, stepId: x.data.id, ...filled, complete: true });
   t.setAi(() => photoOk);
   await t.upload(email, x.id, x.photo.id);
 }
@@ -29,11 +32,13 @@ describe('實驗推論', () => {
     const x = await ready();
     const { t, rf, id } = x;
     await t.ok(S1, 'completeInfo', { expId: id, stepId: x.info.id });
+    expect(await t.err(S1, 'saveReflect', { expId: id, stepId: rf.id, picks: {} })).toContain('請先完成「數據紀錄」');
+    await t.ok(S1, 'saveData', { expId: id, stepId: x.data.id, ...filled, complete: true });
     expect(await t.err(S1, 'saveReflect', { expId: id, stepId: rf.id, picks: {} })).toContain('請先完成「拍照上傳紀錄」');
     t.setAi(() => photoOk);
     await t.upload(S1, id, x.photo.id);
     const g = await t.ok(S1, 'getExp', { expId: id });
-    const st = g.steps[2];
+    const st = g.steps[3];
     expect(st.content.items[2].options.at(-1)).toEqual({ text: '無法判斷', exclusive: true });
     expect(st.reflect).toEqual({ picks: {}, texts: {}, feedback: [], aiLeft: 2 });
   });
@@ -57,10 +62,10 @@ describe('實驗推論', () => {
     expect(r2.doneStepIds).toContain(rf.id);
     expect(r2.reflect.texts).toEqual({ [i3]: '溫度計碰到杯底' });
     // 接著做題目頁，推論作答要還在
-    const q = x.e.steps[3];
+    const q = x.e.steps[4];
     await t.ok(S1, 'saveAnswers', { expId: id, stepId: q.id, answers: { [q.questions[0].id]: 1 } });
     const g = await t.ok(S1, 'getExp', { expId: id });
-    expect(g.steps[2].reflect.picks).toEqual({ [i1]: [0], [i2]: [1], [i4]: [8] });
+    expect(g.steps[3].reflect.picks).toEqual({ [i1]: [0], [i2]: [1], [i4]: [8] });
     expect(g.answers[q.questions[0].id]).toBe(1);
   });
 
@@ -82,6 +87,7 @@ describe('實驗推論', () => {
     const text = body.messages[0].content.at(-1).text;
     expect(text).toContain('勾選：沙拉油的溫度上升得比水快');
     expect(text).toContain('自己寫：多做幾次');
+    expect(text).toContain('沙拉油（溫度（℃））：25, 30, 35, 40, 45, 50');
     t.setAi(() => new Error('AI 服務忙碌（429），改由老師批改'));
     expect((await ask(all)).error).toContain('429');
     t.setAi(() => ({ feedback: '第二次回饋' }));
@@ -98,7 +104,7 @@ describe('實驗推論', () => {
     await t.ok(TEACHER, 'saveExp', { exp: { ...e, steps: e.steps.map((s: any) => (s.id === rf.id ? rf : s)) } });
     await unlock(t, S1, x);
     const g = await t.ok(S1, 'getExp', { expId: id });
-    expect(g.steps[2].reflect.aiLeft).toBe(0);
+    expect(g.steps[3].reflect.aiLeft).toBe(0);
     expect(await t.err(S1, 'reflectFeedback', { expId: id, stepId: rf.id, picks: {} })).toContain('沒有開放 AI 回饋');
   });
 
@@ -108,12 +114,12 @@ describe('實驗推論', () => {
     const ids = rf.content.items.map((it: any) => it.id);
     await t.ok(TEACHER, 'saveExp', { exp: e });
     const again = await t.ok(TEACHER, 'getExpT', { expId: id });
-    expect(again.steps[2].content.items.map((it: any) => it.id)).toEqual(ids);
+    expect(again.steps[3].content.items.map((it: any) => it.id)).toEqual(ids);
     const bad = structuredClone(e);
-    bad.steps[2].content.items[0].options.push({ text: ' ' });
+    bad.steps[3].content.items[0].options.push({ text: ' ' });
     expect(await t.err(TEACHER, 'saveExp', { exp: bad })).toContain('選項不可空白');
     const bad2 = structuredClone(e);
-    bad2.steps[2].content.items = [];
+    bad2.steps[3].content.items = [];
     expect(await t.err(TEACHER, 'saveExp', { exp: bad2 })).toContain('至少需要一題');
 
     await unlock(t, S1, x);

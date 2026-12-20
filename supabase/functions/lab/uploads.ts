@@ -9,6 +9,7 @@ import { AI_MODES, RESULT_OPTIONS, STRICTNESS_TEXT, type Me, type Req, fail, req
 import { type Exp, type Step, assertUnlocked, loadExp, markDone, openAttempt, ownExp, recomputeScore, studentExp } from './experiments.ts';
 import { aiGradeUpload } from './ai.ts';
 import { sign, verify, viewTicket, type RelayFile } from './relay.ts';
+import { dataCharts } from './data.ts';
 
 export { RESULT_OPTIONS };
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;   // 中繼站每張上限（瀏覽器會先壓到長邊 1600px，通常 < 1 MB）
@@ -266,6 +267,7 @@ export async function getUpload(req: Req, me: Me, a: Row) {
     ai: x.u.ai_result,
     previous: rounds.filter(r => r.round < x.u.round).map(r => ({ round: r.round, result: r.final_result || r.teacher_result })),
     fileIds: ids,
+    data: dataCharts(x.e, x.att.answers || {}),
     photos: { relayUrl: req.ctx.relay.url, ticket: await viewTicket(req.ctx.relay.secret, ids, req.now), count: ids.length },
   };
 }

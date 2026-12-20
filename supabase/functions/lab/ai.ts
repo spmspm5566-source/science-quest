@@ -9,6 +9,7 @@ import { AI_MODES, RESULT_OPTIONS, STRICTNESS_TEXT, type Me, type Req, fail, req
 import { normalizePhotoContent, ownUpload, rubricMax, getUpload } from './uploads.ts';
 import { loadExp, recomputeScore } from './experiments.ts';
 import { GEMINI_DEFAULT_MODEL, isGemini } from './gemini.ts';
+import { dataText } from './data.ts';
 
 export { AI_MODES, STRICTNESS_TEXT };
 export const AI_DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -17,9 +18,8 @@ const FALLBACK_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5'
 
 export const DEFAULT_PHOTO_RUBRIC = [
   { name: '照片清楚完整', check: '整張紀錄頁都有拍到，字跡可辨認，沒有嚴重反光或模糊。', points: 1 },
-  { name: '數據紀錄', check: '表格或數據欄位都有填寫，數值合理、有寫單位。', points: 2 },
-  { name: '計算與圖形', check: '需要計算的欄位計算正確；有畫圖時座標點位置正確、有標示軸名稱與單位。', points: 2 },
-  { name: '結論', check: '有寫出結論，且結論和自己的數據一致。', points: 1 },
+  { name: '手繪關係圖', check: '手繪圖有標示座標軸名稱與單位，刻度合理，描點位置正確並連線。', points: 2 },
+  { name: '圖與數據一致', check: '手繪圖的點和學生的實驗數據（系統輸入或紀錄頁上的數字）一致。', points: 2 },
 ];
 
 // ---------- 設定與用量 ----------
@@ -97,11 +97,12 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-function userText(c: Row) {
+function userText(c: Row, extra = '') {
   const lines = ['以上是學生上傳的實驗紀錄照片（共 ' + c.photoCount + ' 張）。'];
   if (c.prompt) lines.push('老師給學生的拍照說明：' + c.prompt);
   lines.push('', '寬鬆度：' + (STRICTNESS_TEXT[c.strictness] || STRICTNESS_TEXT.normal));
   if (c.referenceData) lines.push('', '標準答案數據（供比對）：', c.referenceData);
+  if (extra) lines.push('', extra);
   lines.push('', '評分規準（請依序逐項判斷）：');
   c.rubric.forEach((r: Row, i: number) => lines.push((i + 1) + '. ' + r.name + (r.check ? '：' + r.check : '')));
   return lines.join('\n');
@@ -120,7 +121,7 @@ function replyText(msg: Row) {
   return texts[texts.length - 1] as string;
 }
 
-async function callGrader(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[]) {
+async function callGrader(req: Req, set: Settings, c: Row, images: { mime: string; data: string }[], extra = '') {
   const msg = await req.ctx.ai.create(withFallback(set.model, {
     model: set.model,
     max_tokens: 16000,
@@ -130,7 +131,7 @@ async function callGrader(req: Req, set: Settings, c: Row, images: { mime: strin
       role: 'user',
       content: [
         ...images.map(im => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } })),
-        { type: 'text', text: userText(c) },
+        { type: 'text', text: userText(c, extra) },
       ],
     }],
   }));
@@ -208,7 +209,7 @@ export async function aiGradeUpload(req: Req, uploadId: string, forceReview = fa
   try {
     await precheck(req, set);
     const imgs = await req.ctx.relay.get((u.files || []).map((f: Row) => f.id));
-    ai = await callGrader(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })));
+    ai = await callGrader(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), dataText(e, att.answers || {}));
   } catch (err) {
     ai = { ok: false, error: errMsg(err), at: req.iso };
   }
