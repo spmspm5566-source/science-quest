@@ -2,7 +2,7 @@
 import type { Row } from '../_shared/db.ts';
 import { LETTERS } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, requireTeacher } from './context.ts';
-import { CATALOG, type SessionLevel, catalogById, escapeOK, levelPool, resolveLevel } from './levels.ts';
+import { CATALOG, type SessionLevel, catalogById, escapeOK, levelPool, normCode, resolveLevel } from './levels.ts';
 import { DEFAULT_SETTINGS, normSettings } from './play.ts';
 
 /** 關卡庫＋各單元可用題數（L1～L5），給老師設定場次用 */
@@ -42,6 +42,10 @@ function cleanLevels(raw: unknown): SessionLevel[] {
       if (Array.isArray(l.stages) && l.stages.length) s.stages = l.stages.map(String).filter((x: string) => /^L[1-5]$/.test(x));
       if (l.n !== undefined && l.n !== '') s.n = Number(l.n);
     }
+    if (d!.type === 'physical') {
+      const txt = (k: 'answer' | 'steps' | 'format' | 'hint', max: number) => { const v = String(l[k] ?? '').trim(); if (v) s[k] = v.slice(0, max); };
+      txt('answer', 30); txt('steps', 300); txt('format', 60); txt('hint', 200);
+    }
     return s;
   });
   return out;
@@ -63,6 +67,7 @@ export async function saveSession(req: Req, me: Me, a: Row) {
       if (!n) fail('「' + L.title + '」選的單元與關卡沒有可用的題目');
       if (n < L.n!) fail('「' + L.title + '」只有 ' + n + ' 題可用，題數請設在 ' + n + ' 以內');
     }
+    if (L.type === 'physical' && !normCode(L.answer)) fail('「' + L.title + '」是實體關，請填這次道具的密碼');
   }
   const row = {
     org_id: req.orgId, code, title: String(x.title || '').trim().slice(0, 60), cls: String(x.cls || '').trim(),
@@ -138,6 +143,8 @@ export async function progress(req: Req, me: Me, a: Row) {
   }
   // 老師看得到題目與正解（課後檢討用）
   Object.values(qs).forEach(q => {
+    const PL = levels.find(L => L?.type === 'physical' && L.id === q.qid);
+    if (PL) { q.stem = '實體關：' + PL.title + (PL.steps ? '（' + PL.steps + '）' : ''); q.right = PL.answer || ''; return; }
     const b = bank.byId[q.qid];
     if (!b) return;
     q.stem = b.stem; q.unit = b.unit;
