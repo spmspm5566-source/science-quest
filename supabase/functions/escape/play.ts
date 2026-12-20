@@ -80,13 +80,21 @@ function levelInfo(L: LevelDef, t: Row, i: number) {
   };
 }
 
-function stateOf(req: Req, s: Row, t: Row) {
+/** 結束時間：時間到＝ends_at；破關＝finish 事件的時間（結果頁的用時要停在這一刻，不能跟著現在走） */
+async function endedAtOf(req: Req, t: Row): Promise<number | null> {
+  if (t.status === 'playing') return null;
+  if (t.status === 'timeout') return Date.parse(t.ends_at);
+  const [e] = await req.db.select('escape_events', { team_id: t.id, event: 'finish' }, { order: [['at', 'asc']], limit: 1 });
+  return new Date(e ? e.at : t.updated_at).getTime();
+}
+
+function stateOf(req: Req, s: Row, t: Row, endedAt: number | null = null) {
   const levels = sessionLevels(s);
   return {
     session: { code: s.code, title: s.title, settings: normSettings(s.settings), open: s.status === 'open' },
     team: {
       id: t.id, name: t.name, mode: t.mode, status: t.status, li: t.li, qi: t.qi, score: t.score, frags: t.frags || [],
-      endsAt: Date.parse(t.ends_at), timeLeft: timeLeft(req, t), hinted: t.hinted || [],
+      endsAt: Date.parse(t.ends_at), timeLeft: timeLeft(req, t), hinted: t.hinted || [], endedAt,
     },
     levels: levels.map((L, i) => levelInfo(L, t, i)),
     now: req.now,
@@ -131,13 +139,13 @@ export async function join(req: Req, me: Me, a: Row) {
   if (!(t.members || []).includes(p.key)) await saveTeam(req, t, { members: [...(t.members || []), p.key] });
   await checkTimeout(req, t, p.key);
   if (t.status === 'playing') await ensureQuestions(req, t, levels);
-  return { ...stateOf(req, s, t), resumed };
+  return { ...stateOf(req, s, t, await endedAtOf(req, t)), resumed };
 }
 
 export async function state(req: Req, me: Me, a: Row) {
   const { t, s, levels } = await teamOf(req, me, a.teamId);
   if (t.status === 'playing') await ensureQuestions(req, t, levels);
-  return stateOf(req, s, t);
+  return stateOf(req, s, t, await endedAtOf(req, t));
 }
 
 // ---------- 題目關 ----------

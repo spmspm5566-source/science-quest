@@ -252,6 +252,13 @@ describe('光路關（平板判定）', () => {
     await t.ok(S1, 'circuit', { teamId, taskId: 'O-M2', correct: true });
     const fin = await t.ok(S1, 'circuit', { teamId, taskId: 'O-L1', correct: true });
     expect(fin).toMatchObject({ status: 'finish', cleared: { fragment: '307' } });
+    // 結束時間固定在破關那一刻：之後再讀狀態，剩餘時間不會跟著現在減少
+    const st1 = await t.ok(S1, 'state', { teamId });
+    expect(st1.team.endedAt).toBe(t.clock.now);
+    t.clock.now += 600_000;
+    const st2 = await t.ok(S1, 'state', { teamId });
+    expect(st2.team.endedAt).toBe(st1.team.endedAt);
+    expect((await t.ok(S1, 'join', { code: '1221-901', team: '第1組' })).team.endedAt).toBe(st1.team.endedAt);
   });
 });
 
