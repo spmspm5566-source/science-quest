@@ -20,7 +20,7 @@ describe('gemini 轉接', () => {
     const g = toGemini(body);
     expect(g.systemInstruction).toEqual({ parts: [{ text: '你是批改助理' }] });
     expect(g.contents[0].parts).toEqual([{ inline_data: { mime_type: 'image/jpeg', data: 'AAA' } }, { text: '規準' }]);
-    expect(g.generationConfig).toEqual({ maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] } });
+    expect(g.generationConfig).toEqual({ maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: 'low' }, responseMimeType: 'application/json', responseJsonSchema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] } });
     const noSchema = toGemini(body, false);
     expect(noSchema.generationConfig.responseJsonSchema).toBeUndefined();
     expect(noSchema.contents[0].parts.at(-1).text).toContain('JSON Schema');
@@ -55,4 +55,25 @@ describe('gemini 轉接', () => {
     await expect(callGemini('k', body, one(400, 'API key not valid'))).rejects.toThrow('Gemini 金鑰無效');
     await expect(callGemini('k', body, one(404, 'not found'))).rejects.toThrow('找不到 Gemini 模型');
   }, 20_000);
+
+  it('不支援思考設定就拿掉重試', async () => {
+    const seen: any[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      const b = JSON.parse(String(init.body)); seen.push(b);
+      if (b.generationConfig.thinkingConfig) return res(400, { error: { message: 'thinking_level is not supported for this model' } });
+      return res(200, { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"a":"1"}' }] } }] });
+    }) as typeof fetch;
+    expect((await callGemini('k', body, f)).content[0].text).toBe('{"a":"1"}');
+    expect(seen).toHaveLength(2);
+    expect(seen[1].generationConfig.thinkingConfig).toBeUndefined();
+  });
+
+  it('太久沒回應：在時限內中斷，改由老師批改', async () => {
+    const hang = ((_u: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+    })) as unknown as typeof fetch;
+    const t0 = Date.now();
+    await expect(callGemini('k', body, hang, { total: 5000, perTry: 300 })).rejects.toThrow('太久沒有回應');
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
 });

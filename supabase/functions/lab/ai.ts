@@ -311,14 +311,26 @@ export async function saveAiSettings(req: Req, me: Me, a: Row) {
 }
 
 /** 測試金鑰與模型（用掉 1 次額度） */
-export async function testAi(req: Req, me: Me) {
+export async function testAi(req: Req, me: Me, a: Row = {}) {
   requireOwner(me);
   const set = await aiSettings(req);
-  await precheck(req, set);
-  const msg = await req.ctx.ai.create(withFallback(set.model, {
-    model: set.model, max_tokens: 2000, output_config: { effort: 'low' },
+  // 可以先測畫面上還沒儲存的模型（挑一個夠快的再存）
+  const model = a.model ? String(a.model).trim() : set.model;
+  if (!/^(claude|gemini)-[a-z0-9.-]+$/.test(model)) fail('模型名稱格式不正確（要 claude- 或 gemini- 開頭）');
+  await precheck(req, { ...set, model });
+  const t0 = Date.now();
+  const msg = await req.ctx.ai.create(withFallback(model, {
+    model, max_tokens: 2000, output_config: { effort: 'low' },
     messages: [{ role: 'user', content: '請只回覆「連線成功」四個字。' }],
   }));
+  const seconds = Math.round((Date.now() - t0) / 100) / 10;
   await addTokens(req, msg.usage);
-  return { model: msg.model || set.model, reply: replyText(msg).trim() };
+  return { model: msg.model || model, reply: replyText(msg).trim(), seconds };
+}
+
+/** 列出可用的 Gemini 模型（不用額度） */
+export async function aiModels(req: Req, me: Me) {
+  requireOwner(me);
+  if (!req.ctx.ai.hasGemini || !req.ctx.ai.listGemini) fail('還沒設定 Gemini 金鑰');
+  return { gemini: await req.ctx.ai.listGemini!() };
 }

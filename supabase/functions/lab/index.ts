@@ -11,7 +11,7 @@ import { supabaseDb } from '../_shared/db.ts';
 import { handle } from './handler.ts';
 import { relayClient } from './relay.ts';
 import { UserError, type AiClient } from './context.ts';
-import { callGemini, isGemini } from './gemini.ts';
+import { callGemini, isGemini, listGeminiModels } from './gemini.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const KEY = Deno.env.get('SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -25,6 +25,7 @@ const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
 const ai: AiClient = {
   hasKey: !!anthropic,
   hasGemini: !!geminiKey,
+  listGemini: () => listGeminiModels(geminiKey),
   async create(body) {
     if (isGemini(String(body.model))) return await callGemini(geminiKey, body);
     try {

@@ -24,7 +24,7 @@ const ACTIONS: Record<string, Fn> = {
   trialGrade: A.trialGrade, retryAi: A.retryAi, defaultRubric: A.defaultRubric,
   reflectReport: R.reflectReport, reflectDraft: R.reflectDraft,
   // 系統管理者
-  getAiSettings: A.getAiSettings, saveAiSettings: A.saveAiSettings, testAi: A.testAi,
+  getAiSettings: A.getAiSettings, saveAiSettings: A.saveAiSettings, testAi: A.testAi, aiModels: A.aiModels,
 };
 
 async function init(req: Req, me: Me) {

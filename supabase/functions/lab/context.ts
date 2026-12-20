@@ -19,7 +19,7 @@ export const fail = (msg: string): never => { throw new UserError(msg); };
  * AI：create 收 Claude 格式的請求（測試時換成假的）。模型 gemini- 開頭時由 index.ts 轉給 Gemini。
  * hasKey＝有 Claude 金鑰；hasGemini＝有 Gemini 金鑰
  */
-export interface AiClient { hasKey: boolean; hasGemini?: boolean; create(body: Row): Promise<Row> }
+export interface AiClient { hasKey: boolean; hasGemini?: boolean; create(body: Row): Promise<Row>; listGemini?(): Promise<string[]> }
 
 export interface Ctx {
   db: Db;
