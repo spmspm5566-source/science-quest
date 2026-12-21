@@ -99,7 +99,7 @@ function stateOf(req: Req, s: Row, t: Row, endedAt: number | null = null) {
     session: { code: s.code, title: s.title, settings: normSettings(s.settings), open: s.status === 'open' },
     team: {
       id: t.id, name: t.name, mode: t.mode, status: t.status, li: t.li, qi: t.qi, score: t.score, frags: t.frags || [],
-      endsAt: Date.parse(t.ends_at), timeLeft: timeLeft(req, t), hinted: t.hinted || [], endedAt,
+      endsAt: Date.parse(t.ends_at), timeLeft: timeLeft(req, t), hinted: t.hinted || [], endedAt, avatar: t.avatar || '',
     },
     levels: levels.map((L, i) => levelInfo(L, t, i)),
     now: req.now,
@@ -154,6 +154,17 @@ export async function state(req: Req, me: Me, a: Row) {
   const { t, s, levels } = await teamOf(req, me, a.teamId);
   if (t.status === 'playing') await ensureQuestions(req, t, levels);
   return stateOf(req, s, t, await endedAtOf(req, t));
+}
+
+/** 府城科學趣的角色（和學生端 map.js 的 AVATARS 對應）；同組任一台平板選了就全隊共用，之後可以再換 */
+export const AVATARS = ['spoonbill', 'salt', 'caltrop', 'lighthouse', 'mango', 'milkfish'] as const;
+/** args：teamId、avatar */
+export async function setAvatar(req: Req, me: Me, a: Row) {
+  const { t } = await teamOf(req, me, a.teamId);
+  const avatar = String(a.avatar || '');
+  if (!(AVATARS as readonly string[]).includes(avatar)) fail('沒有這個角色');
+  await saveTeam(req, t, { avatar });
+  return { avatar };
 }
 
 // ---------- 題目關 ----------

@@ -11,7 +11,7 @@ type Fn = (req: Req, me: Me, a: Row) => Promise<unknown>;
 
 const ACTIONS: Record<string, Fn> = {
   // 學生（老師本人也可以試玩）
-  join: P.join, state: P.state, question: P.question, answer: P.answer, hint: P.hint, circuit: P.circuit, physical: P.physical,
+  join: P.join, state: P.state, question: P.question, answer: P.answer, hint: P.hint, circuit: P.circuit, physical: P.physical, setAvatar: P.setAvatar,
   // 老師
   catalog: T.catalog, listSessions: T.listSessions, saveSession: T.saveSession, setSessionStatus: T.setSessionStatus,
   deleteSession: T.deleteSession, resetTeam: T.resetTeam, progress: T.progress,
