@@ -260,6 +260,19 @@ describe('光路關（平板判定）', () => {
     expect(st2.team.endedAt).toBe(st1.team.endedAt);
     expect((await t.ok(S1, 'join', { code: '1221-901', team: '第1組' })).team.endedAt).toBe(st1.team.endedAt);
   });
+
+  it('破關後老師加關卡：時間還沒到就接著玩新關卡，原本的碎片保留', async () => {
+    const t = await setup();
+    const sid = await newSession(t, { levels: [{ id: 'light-optics' }] });
+    const teamId = (await t.ok(S1, 'join', { code: '1221-901', team: '第1組' })).team.id;
+    for (const taskId of ['O-M1', 'O-M2', 'O-L1']) await t.ok(S1, 'circuit', { teamId, taskId, correct: true });
+    expect((await t.ok(S1, 'state', { teamId })).team.status).toBe('finish');
+    await t.ok(TEACHER, 'saveSession', { session: { id: sid, code: '1221-901', title: '電學複習', cls: '901', settings: { minutes: 30, penalty: 30 }, levels: [{ id: 'light-optics' }, { id: 'elec-circuit' }] } });
+    const j = await t.ok(S1, 'join', { code: '1221-901', team: '第1組' });
+    expect(j.team).toMatchObject({ status: 'playing', li: 1, qi: 0, frags: ['307'], endedAt: null });
+    const fin = await t.ok(S1, 'circuit', { teamId, taskId: j.levels[1].tasks[0].id, correct: true });
+    expect(fin.status).toBe(j.levels[1].size === 1 ? 'finish' : 'playing');
+  });
 });
 
 // 真實題庫（專案外，沒有就跳過）：關卡庫每個題目關的預設單元都抽得到足夠題數

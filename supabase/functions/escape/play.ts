@@ -51,6 +51,11 @@ async function checkTimeout(req: Req, t: Row, who: string) {
   }
 }
 
+/** 已破關後老師又加關卡：時間還沒到就讓這隊繼續玩新加的關卡 */
+async function reopenIfMore(req: Req, t: Row, levels: LevelDef[]) {
+  if (t.status === 'finish' && t.li < levels.length && Date.parse(t.ends_at) > req.now) await saveTeam(req, t, { status: 'playing', qi: 0 });
+}
+
 /** 這隊各題目關的題目（開始時抽好；之後老師加關卡就補抽） */
 async function ensureQuestions(req: Req, t: Row, levels: LevelDef[]) {
   const qs: Record<string, string[]> = { ...(t.questions || {}) }, perms: Record<string, number[]> = { ...(t.perms || {}) };
@@ -84,7 +89,7 @@ function levelInfo(L: LevelDef, t: Row, i: number) {
 async function endedAtOf(req: Req, t: Row): Promise<number | null> {
   if (t.status === 'playing') return null;
   if (t.status === 'timeout') return Date.parse(t.ends_at);
-  const [e] = await req.db.select('escape_events', { team_id: t.id, event: 'finish' }, { order: [['at', 'asc']], limit: 1 });
+  const [e] = await req.db.select('escape_events', { team_id: t.id, event: 'finish' }, { order: [['at', 'desc']], limit: 1 });
   return new Date(e ? e.at : t.updated_at).getTime();
 }
 
@@ -107,8 +112,10 @@ async function teamOf(req: Req, me: Me, teamId: string) {
   if (!t) fail('找不到這一隊，請重新加入場次');
   if (!(t!.members || []).includes(p.key) && !me.isTeacher) fail('你不在這一隊，請重新加入場次');
   const [s] = await req.db.select('escape_sessions', { id: t!.session_id });
+  const levels = sessionLevels(s!);
+  await reopenIfMore(req, t!, levels);
   await checkTimeout(req, t!, p.key);
-  return { t: t!, s: s!, p, levels: sessionLevels(s!) };
+  return { t: t!, s: s!, p, levels };
 }
 
 // ---------- 加入、讀狀態 ----------
@@ -137,6 +144,7 @@ export async function join(req: Req, me: Me, a: Row) {
     if (!resumed) await logEv(req, t, p.key, 'start');
   }
   if (!(t.members || []).includes(p.key)) await saveTeam(req, t, { members: [...(t.members || []), p.key] });
+  await reopenIfMore(req, t, levels);
   await checkTimeout(req, t, p.key);
   if (t.status === 'playing') await ensureQuestions(req, t, levels);
   return { ...stateOf(req, s, t, await endedAtOf(req, t)), resumed };
