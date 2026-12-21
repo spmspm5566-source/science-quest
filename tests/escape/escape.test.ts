@@ -197,6 +197,20 @@ describe('闖關流程', () => {
   });
 });
 
+describe('府城科學趣角色', () => {
+  it('同組共用角色、只能選清單裡的、老師進度看得到', async () => {
+    const t = await setup();
+    const sid = await newSession(t);
+    const { team } = await t.ok(S1, 'join', { code: '1221-901', team: 'A' });
+    expect(team.avatar).toBe('');
+    expect(await t.err(S1, 'setAvatar', { teamId: team.id, avatar: 'pikachu' })).toMatch('沒有這個角色');
+    await t.ok(S1, 'setAvatar', { teamId: team.id, avatar: 'spoonbill' });
+    expect((await t.ok(S2, 'join', { code: '1221-901', team: 'A' })).team.avatar).toBe('spoonbill');
+    expect(await t.err(S3, 'setAvatar', { teamId: team.id, avatar: 'salt' })).toBeTruthy();
+    expect((await t.ok(TEACHER, 'progress', { id: sid })).teams[0].avatar).toBe('spoonbill');
+  });
+});
+
 describe('實體關（密碼比對）', () => {
   it('密碼必填、不送到平板、寬鬆比對、扣時、提示、老師看得到正解', async () => {
     const t = await setup();

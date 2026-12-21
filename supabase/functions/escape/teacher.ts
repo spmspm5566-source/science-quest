@@ -155,7 +155,7 @@ export async function progress(req: Req, me: Me, a: Row) {
     session: sessionOut(s),
     levels: levels.map(L => (L ? { id: L.id, title: L.title, type: L.type, region: L.region } : null)),
     teams: teams.map(t => ({
-      id: t.id, name: t.name, cls: t.cls, mode: t.mode, status: t.status, li: t.li, qi: t.qi, score: t.score, frags: t.frags || [],
+      id: t.id, name: t.name, cls: t.cls, mode: t.mode, status: t.status, li: t.li, qi: t.qi, score: t.score, frags: t.frags || [], avatar: t.avatar || '',
       level: levels[t.li]?.title || '', cleared: t.li, timeLeft: t.status === 'playing' ? Math.max(0, Math.round((Date.parse(t.ends_at) - req.now) / 1000)) : null,
       members: (t.members || []).map(nameOf).filter(Boolean), ...(per[t.id] || { attempts: 0, wrong: 0, hints: 0 }),
     })),
