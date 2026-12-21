@@ -80,6 +80,11 @@ describe('整組交', () => {
     await t.upload(S1, id, photo.id);
     const qa = { [quiz.questions[0].id]: 0 };
 
+    // 進度頁：整組照片算進每位組員的「待批改」，沒分組的張小美不算
+    const prog = await t.ok(TEACHER, 'expProgress', { expId: id });
+    const pend = Object.fromEntries(prog.rows.map((r: any) => [r.name, r.pendingPhotos]));
+    expect(pend).toMatchObject({ 陳小明: 1, 林小華: 1, 張小美: 0 });
+
     const list = await t.ok(TEACHER, 'listUploads', { filter: { expId: id } });
     expect(list.rows).toHaveLength(1);
     expect(list.rows[0]).toMatchObject({ cls: '810', name: '第 1 組（整組）', team: true });

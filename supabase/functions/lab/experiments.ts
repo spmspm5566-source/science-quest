@@ -15,8 +15,8 @@ import { normalizePhotoContent, photoPageResult, studentRounds, uploadRule, publ
 import { TEMPLATES } from './templates.ts';
 import { normalizeReflectContent, reflectState } from './reflect.ts';
 import { dataState, normalizeDataContent } from './data.ts';
-import { normalizePrelabContent, prelabState, prelabView, publicPrelabContent } from './prelab.ts';
-import { isTeamKey, isTeamStep, hasTeamSteps, syncOnOpen, syncTeamDone, teamBy, teamInputs, teamMemberAtts, teamViewOf } from './group.ts';
+import { groupCtx, normalizePrelabContent, prelabState, prelabView, publicPrelabContent } from './prelab.ts';
+import { isTeamKey, isTeamStep, hasTeamSteps, syncOnOpen, syncTeamDone, teamBy, teamInputs, teamKey, teamMemberAtts, teamViewOf } from './group.ts';
 
 export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect', 'data', 'prelab'];
 export const STATUSES = ['draft', 'open', 'closed'];
@@ -296,9 +296,17 @@ export async function expProgress(req: Req, me: Me, a: Row) {
   const ups = await req.db.select('lab_uploads', { attempt_id: atts.map(x => x.id) }, { columns: 'attempt_id,step_id,round,grade_status' });
   const byKey = Object.fromEntries(atts.map(x => [x.student_key, x]));
   const want = a.cls ? [String(a.cls)] : e.classes;
+  // 整組交的照片存在小組共用紀錄：組員各自也算一張待批改（和學生畫面一致）
+  const teamIds = new Set(e.steps.filter(isTeamStep).map(st => st.id));
+  const g = teamIds.size ? await groupCtx(req, e, want) : null;
   const rows = req.roster.filter(r => want.includes(String(r.cls ?? ''))).map(r => {
     const s = req.studentOf(r), att = byKey[s.key];
-    const mine = att ? ups.filter(u => u.attempt_id === att.id) : [];
+    const group = g ? g.of(s.key).group : '';
+    const tatt = group ? byKey[teamKey(s.cls, group)] : null;
+    const mine = [
+      ...(att ? ups.filter(u => u.attempt_id === att.id && !teamIds.has(u.step_id)) : []),
+      ...(tatt ? ups.filter(u => u.attempt_id === tatt.id && teamIds.has(u.step_id)) : []),
+    ];
     const latest: Record<string, Row> = {};
     mine.forEach(u => { if (!latest[u.step_id] || u.round > latest[u.step_id].round) latest[u.step_id] = u; });
     return {
