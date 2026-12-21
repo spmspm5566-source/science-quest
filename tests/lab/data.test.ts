@@ -11,6 +11,7 @@ async function ready(patch: Record<string, unknown> = {}) {
   const t = await setup();
   const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
   const e0 = await t.ok(TEACHER, 'getExpT', { expId: id });
+  e0.steps = e0.steps.filter((s: any) => s.type !== 'prelab');   // 課前檢核另外測（prelab.test.ts）
   e0.steps[1].content = { ...e0.steps[1].content, ...patch };
   await t.ok(TEACHER, 'saveExp', { exp: { ...e0, classes: ['810'], status: 'open' } });
   const e = await t.ok(TEACHER, 'getExpT', { expId: id });

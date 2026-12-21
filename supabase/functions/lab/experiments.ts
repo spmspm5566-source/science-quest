@@ -6,6 +6,7 @@
 //   photo  照片上傳 content 見 uploads.ts normalizePhotoContent
 //   reflect 實驗推論 content 見 reflect.ts（不計分）
 //   data   數據紀錄 content 見 data.ts（不計分）
+//   prelab 課前檢核 content 見 prelab.ts（不計分；整組通過才解鎖後面步驟；每個實驗最多一個）
 // 題目：{ id, type:'single', stem, options:[], answer: 正解索引, explanation, points }
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
@@ -13,12 +14,13 @@ import { normalizePhotoContent, photoPageResult, studentRounds, uploadRule, publ
 import { TEMPLATES } from './templates.ts';
 import { normalizeReflectContent, reflectState } from './reflect.ts';
 import { dataState, normalizeDataContent } from './data.ts';
+import { normalizePrelabContent, prelabState, prelabView, publicPrelabContent } from './prelab.ts';
 
-export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect', 'data'];
+export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect', 'data', 'prelab'];
 export const STATUSES = ['draft', 'open', 'closed'];
 
 export interface Question { id: string; type: 'single'; stem: string; options: string[]; answer: number; explanation: string; points: number }
-export interface Step { id: string; type: 'info' | 'quiz' | 'photo' | 'reflect' | 'data'; title: string; content: Row; questions: Question[] }
+export interface Step { id: string; type: 'info' | 'quiz' | 'photo' | 'reflect' | 'data' | 'prelab'; title: string; content: Row; questions: Question[] }
 export interface Exp {
   id: string; org_id: string; owner_email: string; title: string; tag: string; description: string; status: string;
   open_from: string; open_to: string; unlock_mode: string; classes: string[]; steps: Step[]; config: Row;
@@ -49,6 +51,12 @@ export function isOpenNow(req: Req, e: Exp) {
   if (e.open_from && now < e.open_from.replace('T', ' ')) return false;
   if (e.open_to && now > e.open_to.replace('T', ' ')) return false;
   return true;
+}
+
+/** 有課前檢核時：實驗「開放中」但還沒到開放時間，也可以先做課前檢核（過了結束時間就不行） */
+export function isPreOpen(req: Req, e: Exp) {
+  if (e.status !== 'open' || !e.steps.some(s => s.type === 'prelab')) return false;
+  return !e.open_to || req.taipei <= e.open_to.replace('T', ' ');
 }
 
 // ======================= 計分 =======================
@@ -135,6 +143,7 @@ export async function listExps(req: Req, me: Me) {
     started: atts.filter(a => a.exp_id === e.id).length,
     submitted: atts.filter(a => a.exp_id === e.id && a.status === 'submitted').length,
     pending: ups.filter(u => expOfAtt[u.attempt_id] === e.id).length,
+    hasPrelab: (e.steps || []).some(s => s.type === 'prelab'),
   }));
 }
 
@@ -169,6 +178,7 @@ export function normalizeExp(d: Row, old?: Exp) {
     if (st.type === 'photo') return { ...base, content: normalizePhotoContent(st.content, label), questions: [] };
     if (st.type === 'reflect') return { ...base, content: normalizeReflectContent(st.content, label), questions: [] };
     if (st.type === 'data') return { ...base, content: normalizeDataContent(st.content, label), questions: [] };
+    if (st.type === 'prelab') return { ...base, content: normalizePrelabContent(st.content, label), questions: [] };
     if (!Array.isArray(st.questions) || !st.questions.length) fail(label + '：至少需要一題');
     const questions: Question[] = st.questions.map((q: Row, j: number) => {
       const ql = label + ' 第 ' + (j + 1) + ' 題';
@@ -195,6 +205,7 @@ export function normalizeExp(d: Row, old?: Exp) {
     }
     return { ...base, content: { intro: String(st.content?.intro || ''), chart }, questions };
   });
+  if (steps.filter(s => s.type === 'prelab').length > 1) fail('課前檢核每個實驗只能有一個');
   const openFrom = String(d.openFrom || ''), openTo = String(d.openTo || '');
   if (!TIME.test(openFrom) || !TIME.test(openTo)) fail('開放時段格式不正確');
   const ids = new Set(steps.map(s => s.id));
@@ -306,13 +317,13 @@ export async function myExps(req: Req, me: Me) {
   const atts = await req.db.select('lab_attempts', { exp_id: exps.map(e => e.id), student_key: s.key });
   return exps.map(e => {
     const att = atts.find(x => x.exp_id === e.id);
-    const open = isOpenNow(req, e);
+    const open = isOpenNow(req, e), pre = !open && isPreOpen(req, e);
     return {
-      expId: e.id, title: e.title, tag: e.tag, description: e.description, open, total: e.steps.length, done: att ? (att.done_steps || []).length : 0,
+      expId: e.id, title: e.title, tag: e.tag, description: e.description, open, preOnly: pre, openFrom: e.open_from, total: e.steps.length, done: att ? (att.done_steps || []).length : 0,
       state: att?.status === 'submitted' ? 'submitted' : att ? 'in_progress' : 'not_started',
       score: att?.status === 'submitted' ? Number(att.total_score) : null,
     };
-  }).filter(x => x.open || x.state === 'submitted');
+  }).filter(x => x.open || x.preOnly || x.state === 'submitted');
 }
 
 /** 學生用的實驗資料：不含正解、解析、評分檢查內容、標準答案數據 */
@@ -321,16 +332,18 @@ export async function getExp(req: Req, me: Me, a: Row) {
   const e = await studentExp(req, s, a.expId);
   const att = await findAttempt(req, e.id, s.key);
   const open = isOpenNow(req, e);
-  if (!open && att?.status !== 'submitted') fail('這個實驗目前沒有開放');
+  if (!open && !isPreOpen(req, e) && att?.status !== 'submitted') fail('這個實驗目前沒有開放');
+  const group = await prelabView(req, e, s, att);   // 整組通過時會順便把課前檢核標成完成
   const ups = att ? await req.db.select('lab_uploads', { attempt_id: att.id }, { order: [['round', 'asc']] }) : [];
   const out: Row = {
-    expId: e.id, title: e.title, tag: e.tag, description: e.description, unlockMode: e.unlock_mode, open,
+    expId: e.id, title: e.title, tag: e.tag, description: e.description, unlockMode: e.unlock_mode, open, openFrom: e.open_from, group,
     steps: e.steps.map(st => {
       const base: Row = { id: st.id, type: st.type, title: st.title };
       if (st.type === 'info') return { ...base, content: st.content };
       if (st.type === 'quiz') return { ...base, content: st.content, questions: st.questions.map(q => ({ id: q.id, stem: q.stem, options: q.options, points: q.points })) };
       if (st.type === 'reflect') return { ...base, content: st.content, reflect: reflectState(st, att?.answers || {}) };
       if (st.type === 'data') return { ...base, content: st.content, data: dataState(st, att?.answers || {}) };
+      if (st.type === 'prelab') return { ...base, content: publicPrelabContent(st.content), prelab: prelabState(st, s, att) };
       const rounds = ups.filter(u => u.step_id === st.id);
       const rule = uploadRule(st.content, rounds);
       return { ...base, content: publicPhotoContent(st.content), photo: { rounds: studentRounds(rounds), ...rule, canUpload: open && rule.canUpload } };
@@ -345,8 +358,8 @@ export async function getExp(req: Req, me: Me, a: Row) {
 }
 
 /** 取得或建立作答紀錄；已送出就丟錯 */
-export async function openAttempt(req: Req, s: Student, e: Exp, allowSubmitted = false) {
-  if (!isOpenNow(req, e)) fail('這個實驗目前沒有開放');
+export async function openAttempt(req: Req, s: Student, e: Exp, allowSubmitted = false, pre = false) {
+  if (!isOpenNow(req, e) && !(pre && isPreOpen(req, e))) fail(isPreOpen(req, e) ? '實驗還沒開始（' + e.open_from.replace('T', ' ') + ' 開放），現在只能先做課前檢核' : '這個實驗目前沒有開放');
   let att = await findAttempt(req, e.id, s.key);
   if (att?.status === 'submitted' && !allowSubmitted) fail('你已經送出了，不能再修改');
   if (!att) {
@@ -362,6 +375,12 @@ export async function openAttempt(req: Req, s: Student, e: Exp, allowSubmitted =
 export function assertUnlocked(e: Exp, stepId: unknown, done: string[]) {
   const idx = e.steps.findIndex(st => st.id === stepId);
   if (idx < 0) fail('找不到步驟');
+  // 課前檢核：自由切換模式也一樣，整組通過前不能做後面的步驟
+  const pre = e.steps.findIndex(st => st.type === 'prelab');
+  if (pre >= 0 && pre < idx && !done.includes(e.steps[pre].id)) {
+    for (let i = 0; i < pre; i++) if (e.unlock_mode === 'sequential' && !done.includes(e.steps[i].id)) fail('請先完成「' + e.steps[i].title + '」');
+    fail('全組通過「' + e.steps[pre].title + '」後才能開始實驗');
+  }
   if (e.unlock_mode === 'sequential') {
     for (let i = 0; i < idx; i++) if (!done.includes(e.steps[i].id)) fail('請先完成「' + e.steps[i].title + '」');
   }
@@ -382,7 +401,9 @@ export async function markDone(req: Req, att: Row, stepId: string) {
 export async function completeInfo(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const e = await studentExp(req, s, a.expId);
-  const att = await openAttempt(req, s, e);
+  // 課前檢核前面的說明頁（例如注意事項），在實驗開放前也可以先看
+  const idx = e.steps.findIndex(x => x.id === a.stepId), pre = e.steps.findIndex(x => x.type === 'prelab');
+  const att = await openAttempt(req, s, e, false, pre >= 0 && idx >= 0 && idx < pre);
   const st = assertUnlocked(e, a.stepId, att.done_steps || []);
   if (st.type !== 'info') fail('步驟類型不正確');
   return markDone(req, att, st.id);

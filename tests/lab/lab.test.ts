@@ -69,7 +69,9 @@ describe('實驗編輯（老師）', () => {
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
     expect(e.title).toBe(TEMPLATES.heat51.title);
-    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'data', 'photo', 'reflect', 'quiz', 'quiz']);   // 先輸入數據、拍照，再做題目
+    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'prelab', 'data', 'photo', 'reflect', 'quiz', 'quiz']);   // 課前檢核，再輸入數據、拍照，最後做題目
+    expect(e.steps[1].content.questions.map((q: any) => q.kind)).toEqual(['single', 'fill', 'single', 'fill', 'order', 'single', 'single']);
+    e.steps.splice(1, 1);
     expect(e.steps[1].content.series.map((x: any) => x.name)).toEqual(['水', '沙拉油']);
     expect(e.steps[2].content.gradingMode).toBe('ai');
     expect(e.steps[2].content.rubric.map((r: any) => r.name)).not.toContain('結論');
@@ -86,6 +88,7 @@ describe('實驗編輯（老師）', () => {
     const t = await setup();
     const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
     const e = await t.ok(TEACHER, 'getExpT', { expId: id });
+    e.steps = e.steps.filter((s: any) => s.type !== 'prelab');
     const bad = structuredClone(e);
     bad.steps[4].questions[0].answer = 9;
     expect(await t.err(TEACHER, 'saveExp', { exp: bad })).toContain('請選擇正確答案');

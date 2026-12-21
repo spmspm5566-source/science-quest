@@ -11,7 +11,7 @@ async function ready() {
   const t = await setup();
   const id = await t.ok(TEACHER, 'fromTemplate', { id: 'heat51' });
   const e0 = await t.ok(TEACHER, 'getExpT', { expId: id });
-  await t.ok(TEACHER, 'saveExp', { exp: { ...e0, classes: ['810'], status: 'open' } });
+  await t.ok(TEACHER, 'saveExp', { exp: { ...e0, classes: ['810'], status: 'open', steps: e0.steps.filter((s: any) => s.type !== 'prelab') } });   // 課前檢核另外測
   const e = await t.ok(TEACHER, 'getExpT', { expId: id });
   const [info, data, photo, rf] = e.steps;
   expect(rf.type).toBe('reflect');
