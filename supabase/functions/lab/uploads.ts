@@ -1,7 +1,8 @@
 // 照片上傳與人工批改。由 GAS 版 Upload.gs 移植；照片改由雲端硬碟中繼站存放（見 relay.ts）。
 //
 // 照片步驟 content：{ prompt, photoCount 1~3, maxRetries 0~3, gradingMode 'manual'|'ai'|'ai_review',
-//   strictness 'strict'|'normal'|'lenient', referenceData 標準答案數據（只給 AI／老師）, rubric [{ name, check, points }] }
+//   strictness 'strict'|'normal'|'lenient', referenceData 標準答案數據（只給 AI／老師）, rubric [{ name, check, points }],
+//   team 整組交一份（見 group.ts：上傳存在小組共用紀錄，老師批一次套用全組） }
 // lab_uploads 一列＝某步驟的第 round 次；grade_status：pending 待批改／draft 老師已批未發佈／published 學生看得到
 // 批改結果：{ items:[{ name, result, comment, score, points }], comment, score, max, gradedBy, gradedAt }
 import type { Row } from '../_shared/db.ts';
@@ -10,6 +11,7 @@ import { type Exp, type Step, assertUnlocked, loadExp, markDone, openAttempt, ow
 import { aiGradeUpload } from './ai.ts';
 import { sign, verify, viewTicket, type RelayFile } from './relay.ts';
 import { dataCharts } from './data.ts';
+import { answersForUpload, byPatch, canSeeAtt, isTeamKey, isTeamStep, parseTeamKey, teamLabel, teamOf, teamPanel, teamTarget, writeTeamAnswers } from './group.ts';
 
 export { RESULT_OPTIONS };
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;   // 中繼站每張上限（瀏覽器會先壓到長邊 1600px，通常 < 1 MB）
@@ -31,13 +33,13 @@ export function normalizePhotoContent(c: Row | undefined, label: string) {
     prompt: String(c.prompt || ''), photoCount, maxRetries,
     gradingMode: AI_MODES.includes(c.gradingMode) ? c.gradingMode : 'manual',
     strictness: STRICTNESS_TEXT[c.strictness] ? c.strictness : 'normal',
-    referenceData: String(c.referenceData || '').trim(), rubric,
+    referenceData: String(c.referenceData || '').trim(), rubric, team: !!c.team,
   };
 }
 
 /** 學生看得到的照片步驟設定（不含檢查內容、標準答案數據） */
 export const publicPhotoContent = (c: Row) => ({
-  prompt: c.prompt, photoCount: c.photoCount, maxRetries: c.maxRetries, gradingMode: c.gradingMode,
+  prompt: c.prompt, photoCount: c.photoCount, maxRetries: c.maxRetries, gradingMode: c.gradingMode, team: !!c.team,
   rubric: (c.rubric || []).map((r: Row) => ({ name: r.name, points: r.points })),
 });
 
@@ -118,7 +120,10 @@ export async function uploadStart(req: Req, me: Me, a: Row) {
   const st = att.status === 'submitted' ? e.steps.find(x => x.id === a.stepId) : assertUnlocked(e, a.stepId, att.done_steps || []);
   if (!st || st.type !== 'photo') fail('步驟類型不正確');
   if (Number(a.count) !== st!.content.photoCount) fail('這一步要上傳 ' + st!.content.photoCount + ' 張照片');
-  const rounds = await roundsOf(req, att.id, st!.id);
+  // 整組交：存到小組共用紀錄，檔名用組別
+  let target = att, who = [s.cls, s.seat, s.name];
+  if (isTeamStep(st)) { const x = await teamTarget(req, e, s); target = x.tatt; who = [s.cls, teamLabel(x.t.group).replace(/ /g, '')]; }
+  const rounds = await roundsOf(req, target.id, st!.id);
   const rule = uploadRule(st!.content, rounds);
   if (!rule.canUpload) fail(rule.reason);
   const last = rounds[rounds.length - 1];
@@ -126,12 +131,12 @@ export async function uploadStart(req: Req, me: Me, a: Row) {
   const id = crypto.randomUUID();
   const exp = req.now + TICKET_MIN * 60_000;
   await req.db.insert('lab_upload_tickets', [{
-    id, org_id: req.orgId, attempt_id: att.id, step_id: st!.id, round, replace_id: rule.replace ? last.id : null,
+    id, org_id: req.orgId, attempt_id: target.id, step_id: st!.id, round, replace_id: rule.replace ? last.id : null,
     count: st!.content.photoCount, expires_at: new Date(exp).toISOString(),
   }]);
   const stepNo = e.steps.findIndex(x => x.id === st!.id);  // 和學生畫面一致：步驟從 0 起算
   const n = st!.content.photoCount;
-  const base = [s.cls, s.seat, s.name, '步驟' + stepNo, '第' + round + '次'].map(safeName).join('_');
+  const base = [...who, '步驟' + stepNo, '第' + round + '次'].map(safeName).join('_');
   const ticket = await sign(relay.secret, {
     op: 'put', t: id, n, exp, max: MAX_IMAGE_BYTES,
     path: [e.title, req.orgName, s.cls].map(safeName),
@@ -153,10 +158,13 @@ export async function uploadFinish(req: Req, me: Me, a: Row) {
   if (files.length !== t.count) fail('照片張數不對，請重新上傳');
   if (Date.parse(t.expires_at) + 5 * 60_000 < req.now) fail('上傳逾時，請重新上傳');
   const [att] = await req.db.select('lab_attempts', { id: t.attempt_id });
-  if (!att || att.student_key !== s.key) fail('上傳憑證不正確，請重新上傳');
+  if (!att) fail('上傳憑證不正確，請重新上傳');
+  const e = await loadExp(req, att.exp_id);
+  const team = isTeamKey(att.student_key);
+  if (!team && att.student_key !== s.key) fail('上傳憑證不正確，請重新上傳');
+  if (team && (await teamOf(req, e, s)).key !== att.student_key) fail('你已經不在這一組了，請重新整理後再上傳');
   if (!(await req.db.update('lab_upload_tickets', { id: t.id, used_at: null }, { used_at: req.iso }))) fail('這次上傳已經登記過了');
 
-  const e = await loadExp(req, att.exp_id);
   const st = e.steps.find(x => x.id === t.step_id);
   if (!st || st.type !== 'photo') fail('這個步驟已經不是照片上傳');
   const rounds = await roundsOf(req, att.id, t.step_id);
@@ -176,7 +184,12 @@ export async function uploadFinish(req: Req, me: Me, a: Row) {
     await req.db.insert('lab_uploads', [{ id: uploadId, org_id: req.orgId, attempt_id: att.id, step_id: t.step_id, round: t.round, ...patch }]);
     await req.audit(me, 'upload.create', uploadId, '第 ' + t.round + ' 次');
   }
-  const done = await markDone(req, att, t.step_id);
+  let done = await markDone(req, att, t.step_id);
+  if (team) {
+    // 小組共用紀錄完成＋記下是誰交的；自己的紀錄也標完成（其他組員下次進來會同步）
+    await writeTeamAnswers(req, att.id, byPatch(t.step_id, s, req.iso));
+    done = await markDone(req, await openAttempt(req, s, e, true), t.step_id);
+  }
 
   // AI 批改：失敗會留給老師批改，學生不會卡住
   let ai: Row | null = null;
@@ -194,7 +207,7 @@ export async function photoTicket(req: Req, me: Me, a: Row) {
   const u = await uploadById(req, a.uploadId);
   const [att] = await req.db.select('lab_attempts', { id: u.attempt_id });
   if (me.isTeacher) await ownExp(req, me, att.exp_id);
-  else if (!me.student || att.student_key !== me.student.key) fail('找不到這次上傳');
+  else if (!me.student || !(await canSeeAtt(req, await loadExp(req, att.exp_id), me.student, att))) fail('找不到這次上傳');
   const ids = (u.files || []).map((f: Row) => f.id);
   return { relayUrl: req.ctx.relay.url, ticket: await viewTicket(req.ctx.relay.secret, ids, req.now), count: ids.length };
 }
@@ -236,14 +249,16 @@ export async function listUploads(req: Req, me: Me, a: Row) {
     const at = attMap[u.attempt_id], e = expMap[at.exp_id];
     const st = e.steps.find(x => x.id === u.step_id);
     if (!st) return;
-    const stu = req.studentByKey(at.student_key) || { key: at.student_key, cls: '', seat: '', name: '(已不在名單)' };
+    const tm = isTeamKey(at.student_key) ? parseTeamKey(at.student_key) : null;
+    const stu = tm ? { key: at.student_key, cls: tm.cls, seat: '', name: teamLabel(tm.group) + '（整組）' }
+      : req.studentByKey(at.student_key) || { key: at.student_key, cls: '', seat: '', name: '(已不在名單)' };
     if (f.cls && stu.cls !== String(f.cls)) return;
     counts[u.grade_status] = (counts[u.grade_status] || 0) + 1;
     if (want === 'todo' ? u.grade_status === 'published' : want !== 'all' && u.grade_status !== want) return;
     const res = u.grade_status === 'published' ? u.final_result : u.teacher_result;
     const ai = u.ai_result;
     rows.push({
-      uploadId: u.id, expId: e.id, expTitle: e.title, stepTitle: st.title, cls: stu.cls, seat: stu.seat, name: stu.name,
+      uploadId: u.id, expId: e.id, expTitle: e.title, stepTitle: st.title, cls: stu.cls, seat: stu.seat, name: stu.name, team: !!tm,
       round: u.round, uploadedAt: u.uploaded_at, gradeStatus: u.grade_status,
       score: res ? res.score : null, max: res ? res.max : null, gradedBy: res?.gradedBy || '',
       ai: ai ? (ai.ok ? { ok: true, score: ai.score, max: ai.max, confidence: ai.confidence, review: !!ai.review } : { ok: false, error: ai.error }) : null,
@@ -256,7 +271,9 @@ export async function listUploads(req: Req, me: Me, a: Row) {
 /** 批改畫面：規準、目前批改、AI 建議、前幾次結果；照片另外用 photoTicket 取 */
 export async function getUpload(req: Req, me: Me, a: Row) {
   const x = await ownUpload(req, me, a.uploadId);
-  const stu = req.studentByKey(x.att.student_key) || { key: '', cls: '', seat: '', name: '(已不在名單)' };
+  const team = isTeamKey(x.att.student_key) ? await teamPanel(req, x.e, x.att, x.st.id) : null;
+  const stu = team ? { key: '', cls: team.cls, seat: '', name: teamLabel(team.group) + '（整組）' }
+    : req.studentByKey(x.att.student_key) || { key: '', cls: '', seat: '', name: '(已不在名單)' };
   const rounds = await roundsOf(req, x.att.id, x.u.step_id);
   const ids = (x.u.files || []).map((f: Row) => f.id);
   return {
@@ -267,7 +284,8 @@ export async function getUpload(req: Req, me: Me, a: Row) {
     ai: x.u.ai_result,
     previous: rounds.filter(r => r.round < x.u.round).map(r => ({ round: r.round, result: r.final_result || r.teacher_result })),
     fileIds: ids,
-    data: dataCharts(x.e, x.att.answers || {}),
+    data: dataCharts(x.e, await answersForUpload(req, x.att, x.st.id)),
+    team,
     photos: { relayUrl: req.ctx.relay.url, ticket: await viewTicket(req.ctx.relay.secret, ids, req.now), count: ids.length },
   };
 }

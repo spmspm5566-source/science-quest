@@ -13,8 +13,9 @@
 // 分組：lab_members 的組號（學生自選／老師改）優先，空白就讀闖關系統本期「原班」分組（groups 表，只讀）。
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
-import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, studentExp } from './experiments.ts';
+import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, recomputeScore, studentExp } from './experiments.ts';
 import { askAiJson } from './ai.ts';
+import { hasTeamSteps } from './group.ts';
 
 export const KINDS = ['single', 'fill', 'order'];
 const keyOf = (stepId: string) => 'prelab:' + stepId;
@@ -175,10 +176,10 @@ async function gradeAll(req: Req, st: Step, answers: Row, cache: Row) {
 export const prelabStep = (e: Exp) => e.steps.find(s => s.type === 'prelab') || null;
 export const stateOf = (att: Row | null | undefined, stepId: string): Row => att?.answers?.[keyOf(stepId)] || {};
 
-interface GroupCtx { max: number; of: (key: string) => { group: string; source: string }; member: (key: string) => Row | undefined }
+export interface GroupCtx { max: number; of: (key: string) => { group: string; source: string }; member: (key: string) => Row | undefined }
 
 /** 這個實驗的分組：lab_members 的組號優先，沒有就用闖關系統本期原班分組 */
-async function groupCtx(req: Req, e: Exp, classes: string[]): Promise<GroupCtx> {
+export async function groupCtx(req: Req, e: Exp, classes: string[]): Promise<GroupCtx> {
   const [members, settings] = await Promise.all([
     req.db.select('lab_members', { exp_id: e.id }),
     req.db.select('settings', { org_id: req.orgId, key: ['目前分組期間', '組別上限'] }),
@@ -212,11 +213,11 @@ function groupStatus(mates: Mate[], group: string) {
   return { unlocked };
 }
 
-async function matesOf(req: Req, e: Exp, st: Step, g: GroupCtx, cls: string, group: string, atts?: Row[]): Promise<Mate[]> {
+async function matesOf(req: Req, e: Exp, st: Step | null, g: GroupCtx, cls: string, group: string, atts?: Row[]): Promise<Mate[]> {
   const rows = req.roster.filter(r => String(r.cls ?? '') === cls && g.of(String(r.id)).group === group);
   const list = atts || await req.db.select('lab_attempts', { exp_id: e.id, student_key: rows.map(r => r.id) });
   return rows.map(r => {
-    const key = String(r.id), att = list.find(x => x.student_key === key) || null, m = g.member(key), state = stateOf(att, st.id);
+    const key = String(r.id), att = list.find(x => x.student_key === key) || null, m = g.member(key), state = st ? stateOf(att, st.id) : {};
     return { key, seat: String(r.seat ?? ''), name: String(r.name ?? ''), absent: !!m?.absent, approved: !!m?.approved_at, passed: !!state.passed || !!m?.approved_at, state, att };
   }).sort((x, y) => Number(x.seat) - Number(y.seat));
 }
@@ -324,7 +325,7 @@ export async function prelabGroup(req: Req, me: Me, a: Row) {
   return { group: await prelabView(req, e, s, att), doneStepIds: att.done_steps || [] };
 }
 
-async function upsertMember(req: Req, e: Exp, key: string, patch: Row) {
+export async function upsertMember(req: Req, e: Exp, key: string, patch: Row) {
   const [old] = await req.db.select('lab_members', { exp_id: e.id, student_key: key });
   const row = { group_no: '', group_by: '', absent: false, approved_at: null, approved_by: '', ...(old || {}), ...patch, org_id: req.orgId, exp_id: e.id, student_key: key, updated_at: req.iso };
   await req.db.upsert('lab_members', [row], ['exp_id', 'student_key']);
@@ -332,15 +333,15 @@ async function upsertMember(req: Req, e: Exp, key: string, patch: Row) {
 
 // ======================= 老師 API =======================
 
-/** 即時監看：各班各組的通過狀況、每人重答次數、需要注意的學生、每題答錯人數 */
+/** 即時監看：各班各組的通過狀況、每人重答次數、需要注意的學生、每題答錯人數。沒有課前檢核、只有整組交時當分組頁用 */
 export async function prelabBoard(req: Req, me: Me, a: Row) {
   const e = await ownExp(req, me, a.expId);
   const st = prelabStep(e);
-  if (!st) fail('這個實驗沒有課前檢核步驟');
+  if (!st && !hasTeamSteps(e)) fail('這個實驗沒有課前檢核或整組交的步驟');
   const classes = a.cls ? [String(a.cls)].filter(c => e.classes.includes(c)) : e.classes;
   const g = await groupCtx(req, e, classes);
   const atts = await req.db.select('lab_attempts', { exp_id: e.id });
-  const remind = Number(st!.content.remindAfter) || 3;
+  const remind = st ? Number(st.content.remindAfter) || 3 : 0;
   const groups: Row[] = [];
   const ungrouped: Row[] = [];
   const stats: Record<string, { students: number; total: number }> = {};
@@ -348,14 +349,14 @@ export async function prelabBoard(req: Req, me: Me, a: Row) {
     const byGroup: Record<string, true> = {};
     req.roster.filter(r => String(r.cls ?? '') === cls).forEach(r => { byGroup[g.of(String(r.id)).group] = true; });
     for (const group of Object.keys(byGroup).sort((x, y) => Number(x) - Number(y) || x.localeCompare(y))) {
-      const mates = await matesOf(req, e, st!, g, cls, group, atts);
+      const mates = await matesOf(req, e, st, g, cls, group, atts);
       const rows = mates.map(m => {
         const tries = Number(m.state.tries) || 0;
         Object.entries(m.state.wrongCount || {}).forEach(([qid, n]) => { const x = (stats[qid] ||= { students: 0, total: 0 }); x.students++; x.total += Number(n) || 0; });
         return {
           key: m.key, cls, seat: m.seat, name: m.name, group, source: g.of(m.key).source, absent: m.absent, approved: m.approved,
-          passedAuto: !!m.state.passed, passed: m.passed, tries, started: !!m.att, alert: !m.passed && !m.absent && tries >= remind,
-          done: (m.att?.done_steps || []).includes(st!.id),
+          passedAuto: !!m.state.passed, passed: m.passed, tries, started: !!m.att, alert: !!st && !m.passed && !m.absent && tries >= remind,
+          done: !!st && (m.att?.done_steps || []).includes(st.id),
         };
       });
       if (!group) { ungrouped.push(...rows); continue; }
@@ -363,15 +364,15 @@ export async function prelabBoard(req: Req, me: Me, a: Row) {
     }
   }
   return {
-    title: e.title, classes: e.classes, stepTitle: st!.title, remindAfter: remind, max: g.max, groups, ungrouped,
-    questions: (st!.content.questions as Row[]).map((q, i) => ({ no: i + 1, id: q.id, kind: q.kind, stem: q.stem, wrongStudents: stats[q.id]?.students || 0, wrongTotal: stats[q.id]?.total || 0 })),
+    title: e.title, classes: e.classes, hasPrelab: !!st, stepTitle: st?.title || '', remindAfter: remind, max: g.max, groups, ungrouped,
+    questions: ((st?.content.questions || []) as Row[]).map((q, i) => ({ no: i + 1, id: q.id, kind: q.kind, stem: q.stem, wrongStudents: stats[q.id]?.students || 0, wrongTotal: stats[q.id]?.total || 0 })),
   };
 }
 
 /** 老師改一位學生：核可通過／取消、缺席／出席、換組（空白＝回到闖關系統的分組） */
 export async function prelabSetMember(req: Req, me: Me, a: Row) {
   const e = await ownExp(req, me, a.expId);
-  if (!prelabStep(e)) fail('這個實驗沒有課前檢核步驟');
+  if (!prelabStep(e) && !hasTeamSteps(e)) fail('這個實驗沒有課前檢核或整組交的步驟');
   const key = String(a.key || '');
   const s = req.studentByKey(key);
   if (!s || !e.classes.includes(s.cls)) fail('名單裡找不到這位學生');
@@ -385,6 +386,11 @@ export async function prelabSetMember(req: Req, me: Me, a: Row) {
   }
   if (!Object.keys(patch).length) fail('沒有要修改的內容');
   await upsertMember(req, e, key, patch);
+  // 請假會影響整組照片的分數 → 重算這位學生
+  if (typeof a.absent === 'boolean' && hasTeamSteps(e)) {
+    const [att] = await req.db.select('lab_attempts', { exp_id: e.id, student_key: key });
+    if (att) await recomputeScore(req, att.id);
+  }
   await req.audit(me, 'prelab.member', e.id, key + ' ' + JSON.stringify(patch));
   return true;
 }

@@ -12,6 +12,7 @@ import { normalizePhotoContent, ownUpload, rubricMax, getUpload } from './upload
 import { loadExp, recomputeScore } from './experiments.ts';
 import { GEMINI_DEFAULT_MODEL, isGemini } from './gemini.ts';
 import { dataText } from './data.ts';
+import { answersForUpload } from './group.ts';
 
 export { AI_MODES, STRICTNESS_TEXT };
 export const AI_DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -344,7 +345,7 @@ export async function aiGradeUpload(req: Req, uploadId: string, forceReview = fa
   let ai: Row;
   try {
     const imgs = await req.ctx.relay.get((u.files || []).map((f: Row) => f.id));
-    ai = await gradeAi(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, att.answers || {})));
+    ai = await gradeAi(req, set, st.content, imgs.map(x => ({ mime: x.mime, data: x.data })), withDataCheck(dataText(e, await answersForUpload(req, att, u.step_id))));
   } catch (err) {
     ai = { ok: false, error: errMsg(err), at: req.iso };
   }

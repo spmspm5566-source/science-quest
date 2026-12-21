@@ -7,6 +7,7 @@
 //   reflect 實驗推論 content 見 reflect.ts（不計分）
 //   data   數據紀錄 content 見 data.ts（不計分）
 //   prelab 課前檢核 content 見 prelab.ts（不計分；整組通過才解鎖後面步驟；每個實驗最多一個）
+//   photo、data 可設 content.team＝true：整組交一份（見 group.ts）
 // 題目：{ id, type:'single', stem, options:[], answer: 正解索引, explanation, points }
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
@@ -15,6 +16,7 @@ import { TEMPLATES } from './templates.ts';
 import { normalizeReflectContent, reflectState } from './reflect.ts';
 import { dataState, normalizeDataContent } from './data.ts';
 import { normalizePrelabContent, prelabState, prelabView, publicPrelabContent } from './prelab.ts';
+import { isTeamKey, isTeamStep, hasTeamSteps, syncOnOpen, syncTeamDone, teamBy, teamInputs, teamMemberAtts, teamViewOf } from './group.ts';
 
 export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect', 'data', 'prelab'];
 export const STATUSES = ['draft', 'open', 'closed'];
@@ -70,7 +72,7 @@ export interface Result {
  * 成績與分析。change：config.compareFrom／compareTo 指定兩個題目頁「答對題數」的差；沒指定取前兩個題目頁。
  * 照片步驟取最新一次已發佈的批改。
  */
-export function buildResult(e: Exp, answers: Row, uploads: Row[]): Result {
+export function buildResult(e: Exp, answers: Row, uploads: Row[], adj: Record<string, { score: number; reason: string }> = {}): Result {
   const flat: Result['flat'] = {};
   let total = 0, max = 0;
   const pages = e.steps.filter(st => st.type === 'quiz').map(st => {
@@ -89,7 +91,10 @@ export function buildResult(e: Exp, answers: Row, uploads: Row[]): Result {
 
   const photos = e.steps.filter(st => st.type === 'photo').map(st => {
     const rounds = uploads.filter(u => u.step_id === st.id).sort((x, y) => x.round - y.round);
-    const r = photoPageResult(st, rounds);
+    let r: ReturnType<typeof photoPageResult> & { adjusted?: string } = photoPageResult(st, rounds);
+    // 整組交：老師對這位組員個別改分、或請假不給分
+    const a = adj[st.id];
+    if (a && r.status === 'published') r = { ...r, score: Math.max(0, Math.min(r.max, a.score)), adjusted: a.reason || '老師調整' };
     total += r.score; max += r.max;
     return { stepId: st.id, title: st.title, ...r };
   });
@@ -110,12 +115,18 @@ export function buildResult(e: Exp, answers: Row, uploads: Row[]): Result {
   return { pages, photos, waiting, total, max, change, changeLabel: from && to ? from.title + ' → ' + to.title : '', comment, flat };
 }
 
-/** 依目前作答與已發佈的照片批改重算總分（只對已送出的作答） */
-export async function recomputeScore(req: Req, attemptId: string) {
+/** 依目前作答與已發佈的照片批改重算總分（只對已送出的作答）；小組共用紀錄就重算每位組員 */
+export async function recomputeScore(req: Req, attemptId: string): Promise<number | null> {
   const [att] = await req.db.select('lab_attempts', { id: attemptId });
-  if (!att || att.status !== 'submitted') return null;
+  if (!att) return null;
   const e = await loadExp(req, att.exp_id);
-  const r = buildResult(e, att.answers || {}, await req.db.select('lab_uploads', { attempt_id: attemptId }));
+  if (isTeamKey(att.student_key)) {
+    for (const m of await teamMemberAtts(req, e, att.student_key)) await recomputeScore(req, m.id);
+    return null;
+  }
+  if (att.status !== 'submitted') return null;
+  const inp = await teamInputs(req, e, req.studentByKey(att.student_key), att);
+  const r = buildResult(e, inp.answers, inp.uploads, inp.adj);
   await req.db.update('lab_attempts', { id: attemptId }, { total_score: r.total });
   return r.total;
 }
@@ -135,15 +146,16 @@ export async function listExps(req: Req, me: Me) {
   const exps = (await req.db.select<Exp>('lab_experiments', { org_id: req.orgId }, { order: [['created_at', 'desc']] }))
     .filter(e => me.isOwner || e.owner_email === me.email);
   const ids = exps.map(e => e.id);
-  const atts = await req.db.select('lab_attempts', { exp_id: ids }, { columns: 'id,exp_id,status' });
+  const atts = await req.db.select('lab_attempts', { exp_id: ids }, { columns: 'id,exp_id,status,student_key' });
   const ups = await req.db.select('lab_uploads', { attempt_id: atts.map(a => a.id), grade_status: ['pending', 'draft'] }, { columns: 'attempt_id' });
   const expOfAtt = Object.fromEntries(atts.map(a => [a.id, a.exp_id]));
   return exps.map(e => ({
     expId: e.id, title: e.title, tag: e.tag, status: e.status, classes: e.classes, owner: e.owner_email, mine: e.owner_email === me.email,
-    started: atts.filter(a => a.exp_id === e.id).length,
+    started: atts.filter(a => a.exp_id === e.id && !isTeamKey(a.student_key)).length,
     submitted: atts.filter(a => a.exp_id === e.id && a.status === 'submitted').length,
     pending: ups.filter(u => expOfAtt[u.attempt_id] === e.id).length,
     hasPrelab: (e.steps || []).some(s => s.type === 'prelab'),
+    hasTeam: hasTeamSteps(e),
   }));
 }
 
@@ -334,24 +346,34 @@ export async function getExp(req: Req, me: Me, a: Row) {
   const open = isOpenNow(req, e);
   if (!open && !isPreOpen(req, e) && att?.status !== 'submitted') fail('這個實驗目前沒有開放');
   const group = await prelabView(req, e, s, att);   // 整組通過時會順便把課前檢核標成完成
-  const ups = att ? await req.db.select('lab_uploads', { attempt_id: att.id }, { order: [['round', 'asc']] }) : [];
+  const inp = await teamInputs(req, e, s, att);      // 整組交的步驟：數據、照片讀小組共用紀錄
+  if (att && inp.tatt) att.done_steps = await syncTeamDone(req, e, att, inp.tatt);
+  const ups = inp.uploads;
+  const answers = inp.answers;
   const out: Row = {
     expId: e.id, title: e.title, tag: e.tag, description: e.description, unlockMode: e.unlock_mode, open, openFrom: e.open_from, group,
+    team: teamViewOf(e, s, att, inp, req),
     steps: e.steps.map(st => {
       const base: Row = { id: st.id, type: st.type, title: st.title };
       if (st.type === 'info') return { ...base, content: st.content };
       if (st.type === 'quiz') return { ...base, content: st.content, questions: st.questions.map(q => ({ id: q.id, stem: q.stem, options: q.options, points: q.points })) };
       if (st.type === 'reflect') return { ...base, content: st.content, reflect: reflectState(st, att?.answers || {}) };
-      if (st.type === 'data') return { ...base, content: st.content, data: dataState(st, att?.answers || {}) };
+      if (st.type === 'data') return { ...base, content: st.content, data: dataState(st, answers), ...(isTeamStep(st) ? { teamBy: teamBy(inp.tatt, st.id) } : {}) };
       if (st.type === 'prelab') return { ...base, content: publicPrelabContent(st.content), prelab: prelabState(st, s, att) };
       const rounds = ups.filter(u => u.step_id === st.id);
       const rule = uploadRule(st.content, rounds);
-      return { ...base, content: publicPhotoContent(st.content), photo: { rounds: studentRounds(rounds), ...rule, canUpload: open && rule.canUpload } };
+      const team = isTeamStep(st);
+      const noGroup = team && !inp.team?.group;
+      return {
+        ...base, content: publicPhotoContent(st.content),
+        photo: { rounds: studentRounds(rounds), ...rule, canUpload: open && rule.canUpload && !noGroup, ...(noGroup ? { reason: '這一步是整組交一份，請先在上方選擇你的組別。' } : {}) },
+        ...(team ? { teamBy: teamBy(inp.tatt, st.id) } : {}),
+      };
     }),
     doneStepIds: att?.done_steps || [], answers: att?.answers || {}, submitted: att?.status === 'submitted', result: null,
   };
   if (att?.status === 'submitted') {
-    const { flat: _f, ...r } = buildResult(e, att.answers || {}, ups);
+    const { flat: _f, ...r } = buildResult(e, answers, ups, inp.adj);
     out.result = { ...r, submittedAt: att.submitted_at };
   }
   return out;
@@ -368,6 +390,7 @@ export async function openAttempt(req: Req, s: Student, e: Exp, allowSubmitted =
     } catch { /* 同時開兩個分頁：另一邊已經建好 */ }
     att = await findAttempt(req, e.id, s.key);
   }
+  await syncOnOpen(req, e, s, att!);   // 組員已完成的整組步驟算自己也完成
   return att!;
 }
 
@@ -440,8 +463,8 @@ export async function submit(req: Req, me: Me, a: Row) {
   const done: string[] = att.done_steps || [];
   const notDone = e.steps.filter(st => !done.includes(st.id)).map(st => st.title);
   if (notDone.length) fail('還沒完成：' + notDone.join('、'));
-  const ups = await req.db.select('lab_uploads', { attempt_id: att.id });
-  const { flat: _f, ...r } = buildResult(e, att.answers || {}, ups);
+  const inp = await teamInputs(req, e, s, att);
+  const { flat: _f, ...r } = buildResult(e, inp.answers, inp.uploads, inp.adj);
   const n = await req.db.update('lab_attempts', { id: att.id, status: 'in_progress' }, { status: 'submitted', submitted_at: req.iso, total_score: r.total });
   if (!n) fail('你已經送出了');
   await req.audit(me, 'attempt.submit', att.id, r.total + '/' + r.max);

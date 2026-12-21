@@ -9,6 +9,7 @@ import { type Me, type Req, fail, newId, requireStudent, requireTeacher } from '
 import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, studentExp } from './experiments.ts';
 import { askAiJson } from './ai.ts';
 import { dataText } from './data.ts';
+import { teamInputs } from './group.ts';
 
 export const FEEDBACK_LIMIT = 2;
 const TEXT_MAX = 500;
@@ -76,7 +77,7 @@ async function loadReflect(req: Req, me: Me, a: Row) {
   const att = await openAttempt(req, s, e);
   const st = assertUnlocked(e, a.stepId, att.done_steps || []);
   if (st.type !== 'reflect') fail('步驟類型不正確');
-  return { e, att, st };
+  return { s, e, att, st };
 }
 
 /** 寫入作答（保留 AI 回饋紀錄）；重新讀一次再寫，避免蓋掉同時存的題目作答 */
@@ -122,9 +123,8 @@ export function answerLines(st: Step, picks: Row, texts: Row) {
   }).join('\n');
 }
 
-/** 取這次作答每個照片步驟最新一次上傳的照片（最多 3 張）；讀不到就不帶照片 */
-async function latestPhotos(req: Req, e: Exp, attemptId: string) {
-  const ups = await req.db.select('lab_uploads', { attempt_id: attemptId });
+/** 取這次作答每個照片步驟最新一次上傳的照片（最多 3 張；整組交的用小組的）；讀不到就不帶照片 */
+async function latestPhotos(req: Req, e: Exp, ups: Row[]) {
   const ids: string[] = [];
   for (const st of e.steps.filter(x => x.type === 'photo')) {
     const last = ups.filter(u => u.step_id === st.id).sort((x, y) => y.round - x.round)[0];
@@ -137,7 +137,7 @@ async function latestPhotos(req: Req, e: Exp, attemptId: string) {
 
 /** 請 AI 看看：先存目前作答，再對照照片給回饋（每人每步最多 2 次；失敗不算次數） */
 export async function reflectFeedback(req: Req, me: Me, a: Row) {
-  const { e, att, st } = await loadReflect(req, me, a);
+  const { s, e, att, st } = await loadReflect(req, me, a);
   if (!st.content.aiFeedback) fail('這一步沒有開放 AI 回饋');
   const { picks, texts } = cleanInput(st, a);
   await writeReflect(req, att, st, { picks, texts });
@@ -145,11 +145,12 @@ export async function reflectFeedback(req: Req, me: Me, a: Row) {
   if (miss.length) fail('請先完成第 ' + miss.join('、') + ' 題，再請 AI 看看');
   const before = reflectState(st, att.answers);
   if (before.aiLeft <= 0) fail('AI 回饋已經用完 ' + FEEDBACK_LIMIT + ' 次了');
-  const images = await latestPhotos(req, e, att.id);
+  const inp = await teamInputs(req, e, s, att);
+  const images = await latestPhotos(req, e, inp.uploads);
   const text = [
     '實驗：' + e.title + (e.description ? '（' + e.description + '）' : ''),
     images.length ? '前面附的是學生上傳的實驗紀錄頁照片（共 ' + images.length + ' 張）。' : '（學生沒有上傳照片，或照片讀不到，只能依文字回饋。）',
-    dataText(e, att.answers),
+    dataText(e, inp.answers),
     st.content.intro ? '老師的說明：' + st.content.intro : '',
     '', '學生的實驗推論：', answerLines(st, picks, texts),
   ].filter(x => x !== '').join('\n');

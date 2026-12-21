@@ -3,11 +3,13 @@
 // 「計算變化量」開關（delta）：每條線多一列讓學生自己算「這格 − 第一格」（如上升溫度），算錯的格子不能完成。
 // AI 批改照片、回饋實驗推論時會帶入這份數據（dataText）。
 //
-// content = { intro, xLabel, yLabel, x: number[], series: [{ name, color }], allowCustomX: boolean, delta: boolean, deltaLabel }
+// content = { intro, xLabel, yLabel, x: number[], series: [{ name, color }], allowCustomX: boolean, delta: boolean, deltaLabel, team }
+// team＝整組交一份：數據存在小組共用紀錄（見 group.ts），組內任一人都能填、改，全組看到同一份
 // 學生作答存在 lab_attempts.answers['data:<stepId>'] = { x, values, deltas }（values[資料線][X 點]；deltas 同形狀，delta 開啟才有意義）
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, fail, requireStudent } from './context.ts';
 import { type Exp, type Step, assertUnlocked, markDone, openAttempt, studentExp } from './experiments.ts';
+import { byPatch, isTeamStep, teamTarget } from './group.ts';
 
 const MAX_POINTS = 30;
 const keyOf = (stepId: string) => 'data:' + stepId;
@@ -29,7 +31,7 @@ export function normalizeDataContent(c: Row | undefined, label: string) {
   return {
     intro: String(c.intro || ''), xLabel: String(c.xLabel || '').trim(), yLabel: String(c.yLabel || '').trim(),
     x, series, allowCustomX: !!c.allowCustomX,
-    delta: !!c.delta, deltaLabel: String(c.deltaLabel || '').trim().slice(0, 40) || (c.delta ? '變化量' : ''),
+    delta: !!c.delta, deltaLabel: String(c.deltaLabel || '').trim().slice(0, 40) || (c.delta ? '變化量' : ''), team: !!c.team,
   };
 }
 
@@ -75,9 +77,13 @@ export async function saveData(req: Req, me: Me, a: Row) {
   }));
   const values = read(a.values, '');
   const deltas = st.content.delta ? read(a.deltas, '的' + st.content.deltaLabel) : values.map(row => row.map(() => null));
-  const [cur] = await req.db.select('lab_attempts', { id: att.id });
-  const answers: Row = { ...(cur.answers || {}), [keyOf(st.id)]: { x, values, deltas } };
-  await req.db.update('lab_attempts', { id: att.id }, { answers });
+  // 整組交：寫到小組共用紀錄，並記下是誰改的
+  const team = isTeamStep(st);
+  const target = team ? (await teamTarget(req, e, s)).tatt : att;
+  const [cur] = await req.db.select('lab_attempts', { id: target.id });
+  let answers: Row = { ...(cur.answers || {}), [keyOf(st.id)]: { x, values, deltas } };
+  if (team) answers = byPatch(st.id, s, req.iso)(answers);
+  await req.db.update('lab_attempts', { id: target.id }, { answers });
   const state = dataState(st, answers);
   let done: string[] = att.done_steps || [];
   if (a.complete) {
@@ -86,6 +92,7 @@ export async function saveData(req: Req, me: Me, a: Row) {
       const w = wrongDeltas(state);
       if (w.length) fail('「' + st.content.deltaLabel + '」有 ' + w.length + ' 格算錯了（' + w.map(([k, i]) => st.content.series[k].name + ' 第 ' + (i + 1) + ' 格').join('、') + '），請再算一次：這格 − 第一格');
     }
+    if (team) await markDone(req, target, st.id);
     done = await markDone(req, att, st.id);
   }
   return { doneStepIds: done, data: state };
