@@ -3,6 +3,7 @@
 import type { Db, Row } from '../_shared/db.ts';
 import type { Question } from '../_shared/core/index.ts';
 import { rowToQuestion } from '../api/context.ts';
+import { LOCAL_QUESTIONS } from './local.ts';
 
 export class UserError extends Error {}
 export const fail = (msg: string): never => { throw new UserError(msg); };
@@ -44,7 +45,8 @@ export async function escBank(db: Db, now: number): Promise<EscBank> {
   ]);
   const list = qs.map(rowToQuestion);
   const data: EscBank = {
-    list, byId: Object.fromEntries(list.map(q => [q.id, q])),
+    // 關卡王在地情境題：題庫有同 id 就用題庫的（審題後的修改），沒有就用 local.ts；不放進 list，一般題目關抽不到
+    list, byId: { ...Object.fromEntries(LOCAL_QUESTIONS.map(q => [q.id, q])), ...Object.fromEntries(list.map(q => [q.id, q])) },
     units: units.map(u => ({ code: u.code, name: u.name, display_name: u.display_name || '', ord: u.ord })),
     concepts: Object.fromEntries(concepts.map(c => [c.code, c.name])),
   };
