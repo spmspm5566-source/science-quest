@@ -4,21 +4,25 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import type { Question } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, playerOf } from './context.ts';
 import {
-  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, isSimLevel, letterAt, levelPool, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel,
+  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, isSimLevel, letterAt, levelPool, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel, withKings,
 } from './levels.ts';
 
-export interface Settings { minutes: number; penalty: number; cooldown: number; input: boolean; reason: boolean }
-export const DEFAULT_SETTINGS: Settings = { minutes: 30, penalty: 30, cooldown: 0, input: false, reason: false };
+/** king＝府城科學趣每站加「關卡王」在地情境題（沒設定＝開） */
+export interface Settings { minutes: number; penalty: number; cooldown: number; input: boolean; reason: boolean; king: boolean }
+export const DEFAULT_SETTINGS: Settings = { minutes: 30, penalty: 30, cooldown: 0, input: false, reason: false, king: true };
 export function normSettings(s: Row = {}): Settings {
   const n = (v: unknown, d: number, lo: number, hi: number) => { const x = Number(v); return isNaN(x) ? d : Math.max(lo, Math.min(hi, Math.round(x))); };
   return {
     minutes: n(s.minutes, 30, 1, 240), penalty: n(s.penalty, 30, 0, 600), cooldown: n(s.cooldown, 0, 0, 120),
     input: s.input === true || s.input === 1 || s.input === '1', reason: s.reason === true || s.reason === 1 || s.reason === '1',
+    king: !(s.king === false || s.king === 0 || s.king === '0'),
   };
 }
 export const REASON_MIN = 8;
 
-const sessionLevels = (s: Row): LevelDef[] => ((s.levels || []) as SessionLevel[]).map(resolveLevel).filter((l): l is LevelDef => !!l);
+/** 場次的關卡（含自動加上的關卡王）；學生端與教師端進度都用這個，關卡索引 li 才會一致 */
+export const sessionLevels = (s: Row): LevelDef[] =>
+  withKings(((s.levels || []) as SessionLevel[]).map(resolveLevel).filter((l): l is LevelDef => !!l), normSettings(s.settings).king);
 
 async function sessionByCode(req: Req, code: string) {
   const c = String(code || '').trim();
@@ -63,7 +67,7 @@ async function ensureQuestions(req: Req, t: Row, levels: LevelDef[]) {
   const bank = await req.bank();
   for (const L of levels) {
     if (L.type !== 'quiz' || qs[L.id]?.length) continue;
-    const picked = draw(levelPool(bank.list, L.units!, L.stages!), L.n!);
+    const picked = L.fixed ? L.fixed.map(id => bank.byId[id]).filter(Boolean) : draw(levelPool(bank.list, L.units!, L.stages!), L.n!);
     if (!picked.length) fail('「' + L.title + '」在題庫裡找不到可用的題目，請老師檢查這關的單元與關卡設定');
     qs[L.id] = picked.map(q => q.id);
     picked.forEach(q => { if (q.form === 'single') perms[q.id] = optionPerm(q); });
@@ -78,7 +82,7 @@ const levelSize = (t: Row, L: LevelDef) => (L.type === 'quiz' ? (t.questions?.[L
 /** 公開的關卡資訊（碎片只給已取得的） */
 function levelInfo(L: LevelDef, t: Row, i: number) {
   return {
-    id: L.id, type: L.type, chapter: L.chapter, region: L.region, title: L.title, npc: L.npc,
+    id: L.id, type: L.type, chapter: L.chapter, region: L.region, title: L.title, npc: L.npc, loc: L.loc || '', king: !!L.king,
     size: levelSize(t, L), tasks: isSimLevel(L.type) ? L.tasks : undefined, fragment: i < t.li ? L.fragment : undefined,
     // 實體關只給說明與格式，密碼（answer）不送到平板
     steps: L.type === 'physical' ? L.steps || '' : undefined, format: L.type === 'physical' ? L.format || '' : undefined,
@@ -213,7 +217,7 @@ async function advance(req: Req, t: Row, levels: LevelDef[], who: string, L: Lev
   const patch: Row = { qi: t.qi + 1, score: t.score + gained };
   let cleared: { fragment: string } | null = null;
   if (patch.qi >= levelSize(t, L)) {
-    patch.qi = 0; patch.li = t.li + 1; patch.frags = [...(t.frags || []), L.fragment];
+    patch.qi = 0; patch.li = t.li + 1; patch.frags = L.fragment ? [...(t.frags || []), L.fragment] : t.frags || [];   // 關卡王沒有碎片
     cleared = { fragment: L.fragment };
   }
   if (cleared && patch.li >= levels.length) patch.status = 'finish';

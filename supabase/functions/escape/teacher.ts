@@ -3,7 +3,7 @@ import type { Row } from '../_shared/db.ts';
 import { LETTERS } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, requireTeacher } from './context.ts';
 import { CATALOG, type SessionLevel, catalogById, escapeOK, levelPool, normCode, resolveLevel } from './levels.ts';
-import { DEFAULT_SETTINGS, normSettings } from './play.ts';
+import { DEFAULT_SETTINGS, normSettings, sessionLevels } from './play.ts';
 
 /** 關卡庫＋各單元可用題數（L1～L5），給老師設定場次用 */
 export async function catalog(req: Req, me: Me) {
@@ -125,7 +125,7 @@ export async function progress(req: Req, me: Me, a: Row) {
     req.db.select('escape_teams', { session_id: s.id }),
     req.db.select('escape_events', { session_id: s.id }, { order: [['at', 'asc']] }),
   ]);
-  const levels = ((s.levels || []) as SessionLevel[]).map(resolveLevel);
+  const levels = sessionLevels(s);
   const bank = await req.bank();
   const nameOf = (key: string) => req.studentByKey(key)?.name || (key.startsWith('T:') ? '老師' : '');
   const per: Record<string, { attempts: number; wrong: number; hints: number }> = {};
@@ -153,7 +153,7 @@ export async function progress(req: Req, me: Me, a: Row) {
   });
   return {
     session: sessionOut(s),
-    levels: levels.map(L => (L ? { id: L.id, title: L.title, type: L.type, region: L.region } : null)),
+    levels: levels.map(L => ({ id: L.id, title: L.title, type: L.type, region: L.region, loc: L.loc || '', king: !!L.king })),
     teams: teams.map(t => ({
       id: t.id, name: t.name, cls: t.cls, mode: t.mode, status: t.status, li: t.li, qi: t.qi, score: t.score, frags: t.frags || [], avatar: t.avatar || '',
       level: levels[t.li]?.title || '', cleared: t.li, timeLeft: t.status === 'playing' ? Math.max(0, Math.round((Date.parse(t.ends_at) - req.now) / 1000)) : null,

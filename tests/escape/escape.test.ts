@@ -12,7 +12,7 @@ type T = Awaited<ReturnType<typeof setup>>;
 const LV = [{ id: 'elec-quiz', units: ['0402'], stages: ['L1', 'L2'], n: 4 }, { id: 'elec-circuit' }];
 
 async function newSession(t: T, extra: Record<string, unknown> = {}) {
-  const id = await t.ok(TEACHER, 'saveSession', { session: { code: '1221-901', title: '電學複習', cls: '901', settings: { minutes: 30, penalty: 30 }, levels: LV, ...extra } });
+  const id = await t.ok(TEACHER, 'saveSession', { session: { code: '1221-901', title: '電學複習', cls: '901', levels: LV, ...extra, settings: { minutes: 30, penalty: 30, king: false, ...(extra.settings as object || {}) } } });
   return id as string;
 }
 
@@ -211,6 +211,34 @@ describe('府城科學趣角色', () => {
   });
 });
 
+describe('府城科學趣關卡王', () => {
+  it('每站最後自動加關卡王（在地情境題）、答對才走下一站、沒有碎片；老師可以關掉', async () => {
+    const t = await setup();
+    const sid = await t.ok(TEACHER, 'saveSession', { session: { code: '1222-901', title: '府城', cls: '901', settings: { minutes: 30 },
+      levels: [{ id: 'static-quiz', units: ['0401'], n: 1 }, { id: 'elec-quiz', units: ['0402'], n: 1 }, { id: 'elec-circuit' }] } });
+    const d = await t.ok(S1, 'join', { code: '1222-901', team: 'A' });
+    expect(d.levels.map((L: any) => L.id)).toEqual(['static-quiz', 'elec-quiz', 'king-sciencepark-1', 'elec-circuit', 'king-solar-2']);
+    expect(d.levels[2]).toMatchObject({ king: true, loc: 'sciencepark', title: '關卡王：南科晶圓廠' });
+    const tid = d.team.id;
+    await answerCurrent(t, S1, tid, true);
+    await answerCurrent(t, S1, tid, true);
+    const q = await t.ok(S1, 'question', { teamId: tid });
+    expect(q.qid).toBe('TN-01');
+    const [row] = await t.db.select('escape_teams', { id: tid });
+    const right = (row.perms['TN-01'] as number[]).indexOf(1);   // 正解 B
+    expect((await t.ok(S1, 'answer', { teamId: tid, qid: 'TN-01', answer: (right + 1) % 4 })).correct).toBe(false);
+    const r = await t.ok(S1, 'answer', { teamId: tid, qid: 'TN-01', answer: right });
+    expect(r).toMatchObject({ correct: true, li: 3, cleared: { fragment: '' } });
+    expect((await t.ok(S1, 'state', { teamId: tid })).team.frags).toHaveLength(2);
+    const p = await t.ok(TEACHER, 'progress', { id: sid });
+    expect(p.levels).toHaveLength(5);
+    expect(p.questions.find((x: any) => x.qid === 'TN-01')).toMatchObject({ wrong: 1, attempts: 2 });
+    await t.ok(TEACHER, 'saveSession', { session: { id: sid, code: '1222-901', title: '府城', cls: '901', settings: { minutes: 30, king: false },
+      levels: [{ id: 'static-quiz', units: ['0401'], n: 1 }, { id: 'elec-circuit' }] } });
+    expect((await t.ok(S2, 'join', { code: '1222-901', team: 'B' })).levels).toHaveLength(2);
+  });
+});
+
 describe('實體關（密碼比對）', () => {
   it('密碼必填、不送到平板、寬鬆比對、扣時、提示、老師看得到正解', async () => {
     const t = await setup();
@@ -248,7 +276,7 @@ describe('實體關（密碼比對）', () => {
     expect(p.teams[0]).toMatchObject({ status: 'finish', attempts: 3, wrong: 1, hints: 1 });
     const q = p.questions.find((x: any) => x.qid === 'magnet-physical');
     expect(q).toMatchObject({ attempts: 2, wrong: 1, right: 'SENW' });
-    expect(q.stem).toContain('變壓器的磁場');
+    expect(q.stem).toContain('發電機的磁場');
   });
 });
 
@@ -281,7 +309,7 @@ describe('光路關（平板判定）', () => {
     const teamId = (await t.ok(S1, 'join', { code: '1221-901', team: '第1組' })).team.id;
     for (const taskId of ['O-M1', 'O-M2', 'O-L1']) await t.ok(S1, 'circuit', { teamId, taskId, correct: true });
     expect((await t.ok(S1, 'state', { teamId })).team.status).toBe('finish');
-    await t.ok(TEACHER, 'saveSession', { session: { id: sid, code: '1221-901', title: '電學複習', cls: '901', settings: { minutes: 30, penalty: 30 }, levels: [{ id: 'light-optics' }, { id: 'elec-circuit' }] } });
+    await t.ok(TEACHER, 'saveSession', { session: { id: sid, code: '1221-901', title: '電學複習', cls: '901', settings: { minutes: 30, penalty: 30, king: false }, levels: [{ id: 'light-optics' }, { id: 'elec-circuit' }] } });
     const j = await t.ok(S1, 'join', { code: '1221-901', team: '第1組' });
     expect(j.team).toMatchObject({ status: 'playing', li: 1, qi: 0, frags: ['307'], endedAt: null });
     const fin = await t.ok(S1, 'circuit', { teamId, taskId: j.levels[1].tasks[0].id, correct: true });

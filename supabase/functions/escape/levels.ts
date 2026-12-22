@@ -4,6 +4,7 @@
 // 實體關（physical）＝學生到教室的實體道具前操作，把得到的密碼輸入平板，由伺服器比對（老師在場次設定密碼，不送到平板）。
 import type { Question } from '../_shared/core/index.ts';
 import { LETTERS, autoOK, numberKey, optionCount, optionPerm, shuffle } from '../_shared/core/index.ts';
+import { KINGS } from './local.ts';
 
 export type LevelType = 'quiz' | 'circuit' | 'optics' | 'physical';
 /** 判定在平板上的關卡（伺服器只記錄任務順序、計分、給碎片） */
@@ -25,6 +26,9 @@ export interface LevelDef {
   format?: string;           // physical：密碼格式提示，例如「4 個方向字母」
   hint?: string;             // physical：提示文字
   answer?: string;           // physical：正確密碼（只在伺服器與教師端，不送到平板）
+  loc?: string;              // 府城科學趣的地點（學生端 map.js 的 LOCS）；連續同地點的關卡合成一站
+  king?: boolean;            // 關卡王（每站最後的在地情境題，程式自動加在站尾）
+  fixed?: string[];          // quiz：固定出這幾題（關卡王），不從題庫抽
 }
 
 /** 場次裡的一關：老師可以改題目來源、題數、碎片 */
@@ -35,66 +39,82 @@ export interface SessionLevel {
 
 export const CATALOG: LevelDef[] = [
   {
-    id: 'static-quiz', type: 'quiz', chapter: '第一章　變電所', region: 1, title: '靜電警報',
-    npc: '我是值班工程師阿哲。地震後變電所的靜電警報響個不停，先判斷是哪裡累積了電荷，才能安全進入控制室！',
+    id: 'static-quiz', type: 'quiz', chapter: '南科晶圓廠', region: 1, loc: 'sciencepark', title: '無塵室的靜電警報',
+    npc: '我是晶圓廠工程師阿哲。晶片上的線路比頭髮細上千倍，一點點靜電放電就可能把它打壞！進無塵室之前，先證明你們懂靜電。',
     fragment: '19', units: ['0401'], stages: ['L1', 'L2', 'L3'], n: 5,
   },
   {
-    id: 'elec-quiz', type: 'quiz', chapter: '第一章　變電所', region: 1, title: '控制室的電路密碼',
-    npc: '變電所跳電了，控制台被鎖住。只有真正懂電路的人，才能解開這些安全問題！',
+    id: 'elec-quiz', type: 'quiz', chapter: '南科晶圓廠', region: 1, loc: 'sciencepark', title: '晶片測試台',
+    npc: '晶片做好了，要上測試台量電流和電壓。只有懂電路的人，才能幫忙看懂測試結果！',
     fragment: '52', units: ['0402', '0403', '0404'], stages: ['L1', 'L2', 'L3'], n: 6,
   },
   {
-    id: 'elec-circuit', type: 'circuit', chapter: '第一章　變電所', region: 1, title: '緊急供電線路',
-    npc: '控制台解開了！但備用線路全斷了。電池、燈泡、電表都在桌上，用導線把它們接起來，恢復緊急供電！',
+    id: 'elec-circuit', type: 'circuit', chapter: '漁電共生光電場', region: 1, loc: 'solar', title: '魚塭上的太陽能板',
+    npc: '我是光電場維修員阿蓮。太陽能板架在魚塭上方，上面發電、下面養魚。監控室的備用線路要重接，電池、燈泡、電表都在桌上，動手接接看！',
     fragment: '730', tasks: [{ id: 'E-C1', tag: '並聯電路' }, { id: 'E-C2', tag: '串聯與安培計' }, { id: 'E-C3', tag: '伏特計' }],
   },
   {
-    id: 'matter-quiz', type: 'quiz', chapter: '第二章　淨水廠', region: 2, title: '水中的元素',
-    npc: '我是水質分析師小雯。停電後藥劑投放失控，水裡混進了不明物質。先搞清楚元素、原子和分子，才能分析水質！',
+    id: 'matter-quiz', type: 'quiz', chapter: '井仔腳瓦盤鹽田', region: 2, loc: 'saltfield', title: '鹽田裡的元素',
+    npc: '我是老鹽工阿伯。海水引進鹽田，要曬上半個月才結出鹽。鹽是由哪些元素組成的？海水裡還有什麼？先把元素、原子和分子弄清楚！',
     fragment: '64', units: ['8-0601', '8-0602', '8-0603', '8-0604', '8-0605'], stages: ['L1', 'L2', 'L3'], n: 6,
   },
   {
-    id: 'heat-quiz', type: 'quiz', chapter: '第二章　淨水廠', region: 2, title: '鍋爐溫控室',
-    npc: '淨水廠的加熱鍋爐失去溫控，水溫一直飆高。用溫度和熱量的知識，手動把鍋爐調回安全範圍！',
+    id: 'heat-quiz', type: 'quiz', chapter: '關子嶺溫泉', region: 2, loc: 'hotspring', title: '泥漿溫泉的溫度',
+    npc: '我是溫泉旅館老闆娘阿春。關子嶺的泥漿溫泉從地底冒出來大約 75°C，太燙了不能直接泡！用溫度和熱量的知識，幫忙把泉水調到剛剛好。',
     fragment: '38', units: ['8-0501', '8-0502', '8-0503', '8-0504', '8-0505'], stages: ['L1', 'L2', 'L3'], n: 6,
   },
   {
-    id: 'sky-quiz', type: 'quiz', chapter: '第五章　災後生態站', region: 5, title: '夜空導航',
-    npc: '我是生態研究員 Dr. 葉。山區的 GPS 全斷了，只能靠星空、月亮和太陽判斷方位與時間，帶居民避難！',
+    id: 'sky-quiz', type: 'quiz', chapter: '南瀛天文館', region: 5, loc: 'observatory', title: '大內的星空',
+    npc: '我是天文館解說員星星姐。大內光害少，是看星星的好地方。今晚要帶遊客觀星，先考考你們：星星、月亮和太陽是怎麼運行的？',
     fragment: '27', units: ['0701', '0702', '0703'], stages: ['L1', 'L2', 'L3'], n: 6,
   },
   {
-    id: 'light-optics', type: 'optics', chapter: '第三章　燈塔', region: 3, title: '燈塔的光路',
-    npc: '我是燈塔守護員阿海。地震把燈塔裡的鏡子和透鏡全震歪了，救援船看不到燈光！用反射和透鏡，把光重新導到該去的地方。',
+    id: 'light-optics', type: 'optics', chapter: '國聖港燈塔', region: 3, loc: 'lighthouse', title: '最西燈塔的光路',
+    npc: '我是燈塔守護員阿海。國聖港燈塔是台灣本島最西邊的燈塔，高 32.7 公尺。燈室裡的鏡子和透鏡歪掉了，用反射和透鏡把光導回正確的方向！',
     fragment: '307', tasks: [{ id: 'O-M1', tag: '反射定律' }, { id: 'O-M2', tag: '平面鏡導光' }, { id: 'O-L1', tag: '凸透鏡聚焦' }],
   },
   // ---------- 實體關：密碼由老師依道具設定（關卡庫不放預設密碼） ----------
   {
-    id: 'magnet-physical', type: 'physical', chapter: '第一章　變電所', region: 1, title: '變壓器的磁場',
-    npc: '變壓器旁的指北針全亂了！用電流磁效應教具，依任務卡改變電流方向，看指北針偏向哪裡，組出方向密碼。',
-    fragment: '81', steps: '到「變電所」桌，依任務卡接上電流磁效應教具，記下每一次指北針 N 極指的方向。',
+    id: 'magnet-physical', type: 'physical', chapter: '曾文水庫發電廠', region: 1, loc: 'reservoir', title: '發電機的磁場',
+    npc: '我是電廠技師阿山。曾文電廠藏在山壁裡，靠水庫的水往下衝推動發電機。發電機裡有線圈和磁鐵，先用指北針找出電流產生的磁場方向！',
+    fragment: '81', steps: '到「曾文電廠」桌，依任務卡接上電流磁效應教具，記下每一次指北針 N 極指的方向。',
     format: '方向字母 N／E／S／W，依任務卡順序，例如 NESW', hint: '右手定則：拇指指電流方向，四指彎曲的方向就是磁場方向。',
   },
   {
-    id: 'electrolyte-physical', type: 'physical', chapter: '第二章　淨水廠', region: 2, title: '電解質感測器',
-    npc: '水質感測器壞了，只能用導電裝置一瓶一瓶測。哪些水溶液能讓燈泡亮？亮的瓶子編號就是密碼！',
-    fragment: '06', steps: '到「淨水廠」桌，用導電裝置測每一瓶水溶液，記下讓燈泡發亮的瓶子編號。',
+    id: 'electrolyte-physical', type: 'physical', chapter: '七股鹽山', region: 2, loc: 'saltmount', title: '會導電的鹽水',
+    npc: '七股鹽山白得像雪！鹽溶在水裡會變成什麼？用導電裝置一瓶一瓶測，讓燈泡亮起來的瓶子編號就是密碼。',
+    fragment: '06', steps: '到「七股鹽山」桌，用導電裝置測每一瓶水溶液，記下讓燈泡發亮的瓶子編號。',
     format: '燈泡會亮的瓶子編號，由小到大，例如 135', hint: '電解質溶在水中會解離出離子，離子能導電。',
   },
   {
-    id: 'rgb-physical', type: 'physical', chapter: '第三章　燈塔', region: 3, title: '求救訊號的顏色',
-    npc: '救援船只認得特定顏色的燈號。用三原色 LED 調出任務卡上的色光，顏色對應的數字就是密碼！',
-    fragment: '45', steps: '到「燈塔」桌，依任務卡用 RGB LED 教具混出指定色光，對照顏色密碼表寫下數字。',
+    id: 'rgb-physical', type: 'physical', chapter: '國聖港燈塔', region: 3, loc: 'lighthouse', title: '燈號的顏色',
+    npc: '船隻靠燈號的顏色辨認方向。用三原色 LED 調出任務卡上的色光，顏色對應的數字就是密碼！',
+    fragment: '45', steps: '到「國聖港燈塔」桌，依任務卡用 RGB LED 教具混出指定色光，對照顏色密碼表寫下數字。',
     format: '依任務卡順序寫下數字', hint: '色光三原色是紅、綠、藍；紅＋綠＝黃、綠＋藍＝青、紅＋藍＝洋紅、三色＝白。',
   },
   {
-    id: 'custom-physical', type: 'physical', chapter: '特別任務', region: 0, title: '神祕道具箱',
-    npc: '指揮中心送來一個上鎖的道具箱，線索就藏在教室裡。找到密碼，輸入平板！',
+    id: 'custom-physical', type: 'physical', chapter: '奇美博物館', region: 0, loc: 'chimei', title: '博物館的神祕寶箱',
+    npc: '我是博物館的導覽員。館裡送來一個上鎖的寶箱，線索就藏在教室裡，找到密碼輸入平板！',
     fragment: '9', steps: '依老師的說明找到道具，解出密碼。', format: '', hint: '',
   },
 ];
 export const catalogById: Record<string, LevelDef> = Object.fromEntries(CATALOG.map(l => [l.id, l]));
+/** 府城科學趣：在每一站（連續同地點的關卡）最後加上「關卡王」在地情境題；on＝場次設定 king */
+export function withKings(levels: LevelDef[], on: boolean): LevelDef[] {
+  if (!on) return levels;
+  const out: LevelDef[] = [];
+  levels.forEach((L, i) => {
+    out.push(L);
+    const next = levels[i + 1], K = L.loc ? KINGS[L.loc] : undefined;
+    if (K && (!next || next.loc !== L.loc)) {
+      out.push({
+        id: 'king-' + L.loc + '-' + i, type: 'quiz', chapter: K.name, region: L.region, loc: L.loc, king: true,
+        title: '關卡王：' + K.name, npc: K.npc, fragment: '', fixed: [K.qid], n: 1, units: [], stages: [],
+      });
+    }
+  });
+  return out;
+}
 export const DEFAULT_LEVELS: SessionLevel[] = [{ id: 'elec-quiz' }, { id: 'elec-circuit' }];
 
 /** 場次的一關＋關卡庫預設值 */
