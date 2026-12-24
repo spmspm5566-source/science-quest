@@ -4,7 +4,7 @@
 // 實體關（physical）＝學生到教室的實體道具前操作，把得到的密碼輸入平板，由伺服器比對（老師在場次設定密碼，不送到平板）。
 import type { Question } from '../_shared/core/index.ts';
 import { LETTERS, autoOK, numberKey, optionCount, optionPerm, shuffle } from '../_shared/core/index.ts';
-import { KINGS } from './local.ts';
+import { KINGS, LEVEL_KINGS } from './local.ts';
 
 export type LevelType = 'quiz' | 'circuit' | 'optics' | 'physical';
 /** 判定在平板上的關卡（伺服器只記錄任務順序、計分、給碎片） */
@@ -75,6 +75,11 @@ export const CATALOG: LevelDef[] = [
     fragment: '12', units: ['0703'], concepts: ['0703-C05'], stages: ['L1', 'L2', 'L3'], n: 5,
   },
   {
+    id: 'buoyancy-quiz', type: 'quiz', chapter: '安平港', region: 3, loc: 'anping', title: '船長的浮沉考驗',
+    npc: '我是安平漁港的船長阿財。船是鐵做的，為什麼不會沉？潛得越深，為什麼耳朵越痛？要上我的船，先過浮力和壓力這一關！',
+    fragment: '83', units: ['8-1203', '8-1204'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
     id: 'light-optics', type: 'optics', chapter: '國聖港燈塔', region: 3, loc: 'lighthouse', title: '最西燈塔的光路',
     npc: '我是燈塔守護員阿海。國聖港燈塔是台灣本島最西邊的燈塔，高 32.7 公尺。燈室裡的鏡子和透鏡歪掉了，用反射和透鏡把光導回正確的方向！',
     fragment: '307', tasks: [{ id: 'O-M1', tag: '反射定律' }, { id: 'O-M2', tag: '平面鏡導光' }, { id: 'O-L1', tag: '凸透鏡聚焦' }],
@@ -105,7 +110,8 @@ export const CATALOG: LevelDef[] = [
   },
 ];
 export const catalogById: Record<string, LevelDef> = Object.fromEntries(CATALOG.map(l => [l.id, l]));
-/** 府城科學趣：在每一站（連續同地點的關卡）最後加上「關卡王」在地情境題；on＝場次設定 king */
+/** 府城科學趣：在每一站（連續同地點的關卡）最後加上「關卡王」在地情境題；on＝場次設定 king。
+ * 站裡最後一關有自己的關卡王（LEVEL_KINGS）就用它，否則用該地點的（KINGS） */
 export function withKings(levels: LevelDef[], on: boolean): LevelDef[] {
   if (!on) return levels;
   const out: LevelDef[] = [];
@@ -113,9 +119,10 @@ export function withKings(levels: LevelDef[], on: boolean): LevelDef[] {
     out.push(L);
     const next = levels[i + 1], K = L.loc ? KINGS[L.loc] : undefined;
     if (K && (!next || next.loc !== L.loc)) {
+      const own = LEVEL_KINGS[L.id] ?? K;
       out.push({
         id: 'king-' + L.loc + '-' + i, type: 'quiz', chapter: K.name, region: L.region, loc: L.loc, king: true,
-        title: '關卡王：' + K.name, npc: K.npc, fragment: '', fixed: [K.qid], n: 1, units: [], stages: [],
+        title: '關卡王：' + K.name, npc: own.npc, fragment: '', fixed: [own.qid], n: 1, units: [], stages: [],
       });
     }
   });
