@@ -10,6 +10,7 @@ import { Lecture } from './Analysis.tsx';
 type NameMode = 'name' | 'seat';
 type Who = { key?: string; name: string; group?: string; seat?: number };
 const NAME_NEXT: Record<NameMode, NameMode> = { name: 'seat', seat: 'name' };
+const savedMode = (): NameMode => (localStorage.getItem('mon-names') === 'name' ? 'name' : 'seat');
 const NAME_LABEL: Record<NameMode, string> = { name: '👀 姓名顯示中', seat: '🙈 姓名已隱藏' };
 const groupText = (g?: string) => (!g ? '' : /班$/.test(g) ? g : `第${g}組`);
 function maskOf(mode: NameMode) {
@@ -115,7 +116,7 @@ function Summary({ s, view }: { s: any; view: string }) {
         </button>
       ))}
     </div>
-    {qid && <Lecture qid={qid} view={view} onClose={() => setQid('')} />}
+    {qid && <Lecture qid={qid} view={view} mask={maskOf(savedMode())} onClose={() => setQid('')} />}
   </div>;
 }
 
@@ -124,7 +125,7 @@ function MonitorLive({ id, onExit }: { id: string; onExit: () => void }) {
   const { toast, ask } = useUi();
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState<unknown>(null);
-  const [mode, setModeS] = useState<NameMode>(() => (localStorage.getItem('mon-names') === 'name' ? 'name' : 'seat'));
+  const [mode, setModeS] = useState<NameMode>(savedMode);
   const setMode = (m: NameMode) => { setModeS(m); localStorage.setItem('mon-names', m); };
   const lay = usePhone();
   const [stage, setStage] = useState('');
@@ -174,7 +175,7 @@ function MonitorLive({ id, onExit }: { id: string; onExit: () => void }) {
       </div>
       {d.pause && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-red-50 px-3 py-2">
-          <b className="min-w-0 flex-1 text-bad">⏸ 全班停筆中：<Rich text={d.pause.stem} />…</b>
+          <b className="min-w-0 flex-1 basis-60 text-bad">⏸ 全班停筆中：<Rich text={d.pause.stem} />…</b>
           <Btn small kind="ghost" onClick={() => setQid(d.pause.qid)}>開啟講解</Btn>
           <Btn small kind="danger" onClick={() => pause('')}>▶ 繼續作答</Btn>
         </div>

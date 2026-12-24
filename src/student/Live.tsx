@@ -44,17 +44,18 @@ export function LiveWatcher({ initial, paused }: { initial: Live | null; paused:
   const [later, setLater] = useState('');       // 按「稍後」的那一題
   const [open, setOpen] = useState(false);
   const [cls, setCls] = useState<Check | null>(null);
-  const busyRef = useRef(false);
+  const openRef = useRef(false);
   const timer = useRef(0);
   const check = useRef<() => Promise<void>>(async () => {});
   check.current = async () => {
-    if (busyRef.current || document.hidden) return;
+    if (document.hidden) return;
     const args: Record<string, unknown> = {};
     if (quizNow.attemptId) Object.assign(args, { attemptId: quizNow.attemptId, answered: quizNow.answered, changed: quizNow.answered !== quizNow.sent });
     try {
       const r = await call<Check>('classCheck', args);
       if (args.attemptId) quizNow.sent = args.answered as number;
-      setLive(r.live); setCls(r); setHelpNow({ monitor: !!r.monitor, help: !!r.help });
+      if (!openRef.current) setLive(r.live);   // 課堂練習開著時不換題（送出後 live 會變空，結果要留著看），但停筆照樣要收到
+      setCls(r); setHelpNow({ monitor: !!r.monitor, help: !!r.help });
     } catch { /* 網路不穩時下次再試 */ }
   };
   const pausing = !!cls?.pause;
@@ -67,7 +68,7 @@ export function LiveWatcher({ initial, paused }: { initial: Live | null; paused:
     nudge = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => check.current(), 2_000); };
     return () => { nudge = null; clearTimeout(timer.current); };
   }, []);
-  useEffect(() => { busyRef.current = open; }, [open]);
+  useEffect(() => { openRef.current = open; }, [open]);
   useEffect(() => { if (live && !paused && later !== live.liveId && !pausing) setOpen(true); }, [live, paused, later, pausing]);
 
   const hs = useHelpNow();

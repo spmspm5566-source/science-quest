@@ -36,8 +36,10 @@ describe.skipIf(!hasData)('課堂即時監看', () => {
 
   it('作答中：回報寫到第幾題；3 分鐘沒動 → 卡住提醒', async () => {
     const p = await t.ok(S(2), 'start', { unit: '0401', stage: 'L1' });
+    let st = await state();   // 剛開卷、還沒回報 → 不算離線
+    expect(st.alerts.some((a: any) => a.type === 'offline')).toBe(false);
     await t.ok(S(2), 'classCheck', { attemptId: p.attemptId, answered: 3, changed: true });
-    let st = await state();
+    st = await state();
     const me = st.students.find((x: any) => x.name && x.state === 'doing');
     expect(me.answered).toBe(3);
     expect(me.online).toBe(true);
@@ -96,6 +98,27 @@ describe.skipIf(!hasData)('課堂即時監看', () => {
     expect(item.total).toBeGreaterThanOrEqual(3);
     await t.ok(TEACHER, 'monitorPause', { id, qid: '' });
     expect((await t.ok(S(2), 'classCheck')).pause).toBe(null);
+  });
+
+  it('停筆聽講的時間不算進卡住；恢復後從原本的時間接著算', async () => {
+    const qid = (await state()).ranking[0].qid;
+    const p = await t.ok(S(4), 'start', { unit: '0401', stage: 'L1' });
+    const beat = () => t.ok(S(4), 'classCheck', { attemptId: p.attemptId, answered: 1 });
+    await t.ok(S(4), 'classCheck', { attemptId: p.attemptId, answered: 1, changed: true });
+    const mine = async () => { await beat(); const st = await state(); return { idle: st.students.find((x: any) => x.state === 'doing').idle, stuck: st.alerts.some((a: any) => a.type === 'stuck') }; };
+    t.clock.now += 60_000;
+    await t.ok(TEACHER, 'monitorPause', { id, qid });
+    t.clock.now += 5 * 60_000;
+    expect(await mine()).toEqual({ idle: 1, stuck: false });
+    await t.ok(TEACHER, 'monitorPause', { id, qid: '' });
+    expect((await state()).pause).toBe(null);
+    t.clock.now += 60_000;
+    expect(await mine()).toEqual({ idle: 2, stuck: false });
+    await t.ok(TEACHER, 'monitorPause', { id, qid });   // 第二次停筆也要扣
+    t.clock.now += 5 * 60_000;
+    await t.ok(TEACHER, 'monitorPause', { id, qid: '' });
+    t.clock.now += 60_000;
+    expect(await mine()).toEqual({ idle: 3, stuck: true });   // 真的 3 分鐘沒動還是要提醒
   });
 
   it('結束監看：存成課堂紀錄，學生端不再有監看', async () => {
