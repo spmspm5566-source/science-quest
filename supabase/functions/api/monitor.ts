@@ -11,6 +11,12 @@ import {
 
 const stageName = (s: string) => STAGE_NAMES[s as Stage] || s;
 const minutes = (ms: number) => Math.max(0, Math.floor(ms / 60_000));
+/** 停筆已結束的時段（存在 pause.done），加上進行中的那一段到 now；qid 空白＝目前沒有停筆 */
+type Span = [string, string];
+const pauseSpans = (p: Row | null, now: string): Span[] => [...((p?.done || []) as Span[]), ...(p?.qid ? [[p.at, now] as Span] : [])];
+/** from～to 之間有多少毫秒在停筆（不算進「卡住」） */
+const pausedMs = (spans: Span[], from: number, to: number) =>
+  spans.reduce((s, [a, b]) => s + Math.max(0, Math.min(to, Date.parse(b)) - Math.max(from, Date.parse(a))), 0);
 /** 平板超過這麼久沒有回報（每 10 秒一次）就當離線 */
 const OFFLINE_MS = 60_000;
 
@@ -148,6 +154,7 @@ async function stateOf(req: Req, row: Row) {
   const items = atts.length ? await req.db.select('attempt_items', { org_id: req.orgId, attempt_id: atts.map(x => x.id) }) : [];
   const stuckMin = num(req.cfg, '監看卡住分鐘'), guessSec = num(req.cfg, '監看亂猜秒數'), coopMin = num(req.cfg, '監看待共學分鐘');
   const at = (x: unknown) => (x ? Date.parse(String(x)) : 0);
+  const spans = pauseSpans(row.pause, req.iso);
 
   // ---------- 每位學生 ----------
   const people: Row[] = students.map(({ r, g }) => {
@@ -163,8 +170,9 @@ async function stateOf(req: Req, row: Row) {
       state = 'doing'; stage = act.stage;
       const lastMove = Math.max(at(act.answered_at), at(act.created_at), sinceMs);
       Object.assign(extra, {
-        answered: act.answered || 0, total: (act.question_ids || []).length, idle: minutes(req.now - lastMove),
-        online: !!act.seen_at && req.now - at(act.seen_at) < OFFLINE_MS, practice: isPractice(act.kind),
+        answered: act.answered || 0, total: (act.question_ids || []).length, idle: minutes(req.now - lastMove - pausedMs(spans, lastMove, req.now)),   // 停筆聽講的時間不算
+        // 剛開卷還沒回報第一次：從開卷時間算起，不要馬上報離線
+        online: req.now - Math.max(at(act.seen_at), at(act.created_at)) < OFFLINE_MS, practice: isPractice(act.kind),
       });
     } else if (mine.length) {
       const last = mine[mine.length - 1];
@@ -313,7 +321,7 @@ export async function monitorPause(req: Req, me: Me, a: Row) {
   if (row.ended_at) fail('這場監看已經結束了');
   const qid = String(a.qid || '');
   if (qid && !req.bank.byId[qid]) fail('題庫找不到 ' + qid);
-  await req.db.update('monitor_sessions', { id: row.id }, { pause: qid ? { qid, at: req.iso } : null });
+  await req.db.update('monitor_sessions', { id: row.id }, { pause: { ...(qid ? { qid, at: req.iso } : {}), done: pauseSpans(row.pause, req.iso) } });
   return { pause: qid ? { qid, at: req.iso } : null };
 }
 
