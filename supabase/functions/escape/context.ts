@@ -43,10 +43,13 @@ export async function escBank(db: Db, now: number): Promise<EscBank> {
     db.select('units', {}, { order: [['ord', 'asc']] }),
     db.select('concepts'),
   ]);
-  const list = qs.map(rowToQuestion);
+  const all = qs.map(rowToQuestion);
+  const kingIds = new Set(LOCAL_QUESTIONS.map(q => q.id));
   const data: EscBank = {
-    // 關卡王在地情境題：題庫有同 id 就用題庫的（審題後的修改），沒有就用 local.ts；不放進 list，一般題目關抽不到
-    list, byId: { ...Object.fromEntries(LOCAL_QUESTIONS.map(q => [q.id, q])), ...Object.fromEntries(list.map(q => [q.id, q])) },
+    // 關卡王在地情境題：題庫有同 id 就用題庫的（審題後的修改），沒有就用 local.ts。
+    // 這些題在題庫是「可自動組卷」（闖關系統會抽），所以要從 list 拿掉：一般題目關抽不到，才不會和關卡王重複
+    list: all.filter(q => !kingIds.has(q.id)),
+    byId: { ...Object.fromEntries(LOCAL_QUESTIONS.map(q => [q.id, q])), ...Object.fromEntries(all.map(q => [q.id, q])) },
     units: units.map(u => ({ code: u.code, name: u.name, display_name: u.display_name || '', ord: u.ord })),
     concepts: Object.fromEntries(concepts.map(c => [c.code, c.name])),
   };
