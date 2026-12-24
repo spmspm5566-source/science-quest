@@ -1,4 +1,4 @@
-// 整組交：照片上傳、數據紀錄步驟可設 content.team = true（推論、題目一律每人各自作答）。
+// 整組交：照片上傳、數據紀錄步驟可設 content.team = true（推論、題目一律每人各自作答）；AI 老師診斷跟著它看的數據步驟。
 // 每組一份共用的作答紀錄 lab_attempts（student_key = 'group:<班級>:<組號>'）：照片（lab_uploads）、數據（answers['data:<stepId>']）都存在這份，
 // 組內任一人上傳、重拍、修改，全組看到同一份；最後是誰交的記在 answers['by:<stepId>'] = { key, name, at }。
 // 組員自己的作答紀錄：整組步驟完成後，組員下次進來（openAttempt／getExp）自動標成完成；最後每人各自送出。
@@ -12,7 +12,7 @@ import { type GroupCtx, groupCtx, prelabStep, upsertMember } from './prelab.ts';
 import { ownUpload } from './uploads.ts';
 
 export const GROUP_PREFIX = 'group:';
-export const isTeamStep = (st: Step | undefined | null) => !!st && (st.type === 'photo' || st.type === 'data') && !!st.content?.team;
+export const isTeamStep = (st: Step | undefined | null) => !!st && (st.type === 'photo' || st.type === 'data' || st.type === 'diagnose') && !!st.content?.team;
 export const hasTeamSteps = (e: Exp) => e.steps.some(isTeamStep);
 export const teamKey = (cls: string, group: string) => GROUP_PREFIX + cls + ':' + group;
 export const isTeamKey = (k: unknown) => String(k || '').startsWith(GROUP_PREFIX);
@@ -101,9 +101,9 @@ export async function teamInputs(req: Req, e: Exp, s: Student | null, att: Row |
   const tatt = team.key ? await teamAttempt(req, e, team.key, false) : null;
   const ids = new Set(e.steps.filter(isTeamStep).map(st => st.id));
   const answers: Row = { ...(att?.answers || {}) };
-  for (const st of e.steps.filter(x => isTeamStep(x) && x.type === 'data')) {
-    const v = tatt?.answers?.['data:' + st.id];
-    if (v) answers['data:' + st.id] = v; else delete answers['data:' + st.id];
+  for (const st of e.steps.filter(x => isTeamStep(x) && x.type !== 'photo')) {
+    const k = st.type + ':' + st.id, v = tatt?.answers?.[k];
+    if (v) answers[k] = v; else delete answers[k];
   }
   const uploads = own.filter(u => !ids.has(u.step_id));
   if (tatt) uploads.push(...(await req.db.select('lab_uploads', { attempt_id: tatt.id }, { order: [['round', 'asc']] })).filter(u => ids.has(u.step_id)));

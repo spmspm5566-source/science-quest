@@ -10,6 +10,7 @@ import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, fail, requireStudent } from './context.ts';
 import { type Exp, type Step, assertUnlocked, markDone, openAttempt, studentExp } from './experiments.ts';
 import { byPatch, isTeamStep, teamTarget } from './group.ts';
+import { dataLock, origKey } from './diagnose.ts';
 
 const MAX_POINTS = 30;
 const keyOf = (stepId: string) => 'data:' + stepId;
@@ -55,6 +56,8 @@ export function wrongDeltas(s: State) {
   return out;
 }
 const full = (g: (number | null)[][]) => g.every(row => row.every(v => v !== null));
+/** 每一格（含變化量）都填了 */
+export const isFull = (st: Step, s: State) => full(s.values) && (!st.content.delta || full(s.deltas));
 
 /** 儲存數據；complete＝true 時每一格都要填 */
 export async function saveData(req: Req, me: Me, a: Row) {
@@ -81,17 +84,22 @@ export async function saveData(req: Req, me: Me, a: Row) {
   const team = isTeamStep(st);
   const target = team ? (await teamTarget(req, e, s)).tatt : att;
   const [cur] = await req.db.select('lab_attempts', { id: target.id });
+  // 有「AI 老師診斷」時：上傳手繪圖或診斷過後，數據只能在診斷步驟選更正／重做才能改
+  const lock = await dataLock(req, e, st, cur.answers || {}, [att.id, target.id]);
+  if (lock) fail(lock);
   let answers: Row = { ...(cur.answers || {}), [keyOf(st.id)]: { x, values, deltas } };
   if (team) answers = byPatch(st.id, s, req.iso)(answers);
   await req.db.update('lab_attempts', { id: target.id }, { answers });
   const state = dataState(st, answers);
   let done: string[] = att.done_steps || [];
   if (a.complete) {
-    if (!full(state.values) || (st.content.delta && !full(state.deltas))) fail('還有格子沒填，全部填完才能前往下一步');
+    if (!isFull(st, state)) fail('還有格子沒填，全部填完才能前往下一步');
     if (st.content.delta) {
       const w = wrongDeltas(state);
       if (w.length) fail('「' + st.content.deltaLabel + '」有 ' + w.length + ' 格算錯了（' + w.map(([k, i]) => st.content.series[k].name + ' 第 ' + (i + 1) + ' 格').join('、') + '），請再算一次：這格 − 第一格');
     }
+    // 保留第一次填完的數據給老師對照
+    if (!answers[origKey(st.id)] && e.steps.some(x => x.type === 'diagnose')) await req.db.update('lab_attempts', { id: target.id }, { answers: { ...answers, [origKey(st.id)]: state } });
     if (team) await markDone(req, target, st.id);
     done = await markDone(req, att, st.id);
   }

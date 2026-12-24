@@ -13,10 +13,10 @@ async function ready() {
 }
 
 describe('實驗流程', () => {
-  it('範本排在第一個，順序：流程圖→檢測→數據→拍數據表→畫圖對照→分析→測驗；存檔後設定都在', async () => {
+  it('範本排在第一個，順序：流程圖→檢測→數據→拍數據表→畫圖對照→AI 老師診斷→分析→測驗；存檔後設定都在', async () => {
     const { t, e } = await ready();
     expect((await t.ok(TEACHER, 'templates'))[0].id).toBe('glycerin51');
-    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'prelab', 'data', 'photo', 'photo', 'reflect', 'quiz', 'quiz']);
+    expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'prelab', 'data', 'photo', 'photo', 'diagnose', 'reflect', 'quiz', 'quiz']);
     expect(e.steps[0].content.cards.map((c: any) => c.pic)).toEqual(['measure', 'heat', 'heat2', 'table', 'graph']);
     expect(e.steps[3].content.compare).toBeUndefined();
     expect(e.steps[4].content.compare).toBe(true);
@@ -29,7 +29,7 @@ describe('實驗流程', () => {
 
   it('學生從頭做到畫圖對照；AI 出題會讀到流程圖文字', async () => {
     const { t, id, e } = await ready();
-    const [info, pre, data, table, graph, reflect] = e.steps;
+    const [info, pre, data, table, graph, , reflect] = e.steps;
     await t.ok(S1, 'completeInfo', { expId: id, stepId: info.id });
     const answers = Object.fromEntries(pre.content.questions.map((q: any) => [q.id, q.kind === 'single' ? q.answer : q.kind === 'fill' ? q.accepts[0] : q.items.map((o: any) => o.id)]));
     await t.ok(S1, 'prelabGroup', { expId: id, stepId: pre.id, group: 1 });
@@ -45,7 +45,7 @@ describe('實驗流程', () => {
     const g2 = await t.ok(S1, 'getExp', { expId: id });
     expect(g2.steps[4].photo.rounds).toHaveLength(1);
     expect(g2.doneStepIds).toEqual(expect.arrayContaining([table.id, graph.id]));
-    expect(g2.steps[5].id).toBe(reflect.id);
+    expect(g2.steps[6].id).toBe(reflect.id);
     t.setAi(() => ({ questions: [] }));
     await t.call(TEACHER, 'prelabDraft', { exp: e });
     expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('步驟 1：燒杯裝 50 g 的水');

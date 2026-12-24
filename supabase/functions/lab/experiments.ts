@@ -6,6 +6,7 @@
 //   photo  照片上傳 content 見 uploads.ts normalizePhotoContent
 //   reflect 實驗推論 content 見 reflect.ts（不計分）
 //   data   數據紀錄 content 見 data.ts（不計分）
+//   diagnose AI 老師診斷 content 見 diagnose.ts（不計分；要放在數據紀錄後面）
 //   prelab 課前檢核 content 見 prelab.ts（不計分；整組通過才解鎖後面步驟；每個實驗最多一個）
 //   photo、data 可設 content.team＝true：整組交一份（見 group.ts）
 // 題目：{ id, type:'single', stem, options:[], answer: 正解索引, explanation, points }
@@ -15,14 +16,15 @@ import { normalizePhotoContent, photoPageResult, studentRounds, uploadRule, publ
 import { TEMPLATES } from './templates.ts';
 import { normalizeReflectContent, reflectState } from './reflect.ts';
 import { dataState, normalizeDataContent } from './data.ts';
+import { diagnoseState, linkDiagnose, normalizeDiagnoseContent } from './diagnose.ts';
 import { groupCtx, normalizePrelabContent, prelabState, prelabView, publicPrelabContent } from './prelab.ts';
 import { isTeamKey, isTeamStep, hasTeamSteps, syncOnOpen, syncTeamDone, teamBy, teamInputs, teamKey, teamMemberAtts, teamViewOf } from './group.ts';
 
-export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect', 'data', 'prelab'];
+export const STEP_TYPES = ['info', 'quiz', 'photo', 'reflect', 'data', 'prelab', 'diagnose'];
 export const STATUSES = ['draft', 'open', 'closed'];
 
 export interface Question { id: string; type: 'single'; stem: string; options: string[]; answer: number; explanation: string; points: number }
-export interface Step { id: string; type: 'info' | 'quiz' | 'photo' | 'reflect' | 'data' | 'prelab'; title: string; content: Row; questions: Question[] }
+export interface Step { id: string; type: 'info' | 'quiz' | 'photo' | 'reflect' | 'data' | 'prelab' | 'diagnose'; title: string; content: Row; questions: Question[] }
 export interface Exp {
   id: string; org_id: string; owner_email: string; title: string; tag: string; description: string; status: string;
   open_from: string; open_to: string; unlock_mode: string; classes: string[]; steps: Step[]; config: Row;
@@ -156,6 +158,7 @@ export async function listExps(req: Req, me: Me) {
     pending: ups.filter(u => expOfAtt[u.attempt_id] === e.id).length,
     hasPrelab: (e.steps || []).some(s => s.type === 'prelab'),
     hasTeam: hasTeamSteps(e),
+    hasDiagnose: (e.steps || []).some(s => s.type === 'diagnose'),
   }));
 }
 
@@ -207,6 +210,7 @@ export function normalizeExp(d: Row, old?: Exp) {
     if (st.type === 'reflect') return { ...base, content: normalizeReflectContent(st.content, label), questions: [] };
     if (st.type === 'data') return { ...base, content: normalizeDataContent(st.content, label), questions: [] };
     if (st.type === 'prelab') return { ...base, content: normalizePrelabContent(st.content, label), questions: [] };
+    if (st.type === 'diagnose') return { ...base, content: normalizeDiagnoseContent(st.content), questions: [] };
     if (!Array.isArray(st.questions) || !st.questions.length) fail(label + '：至少需要一題');
     const questions: Question[] = st.questions.map((q: Row, j: number) => {
       const ql = label + ' 第 ' + (j + 1) + ' 題';
@@ -234,6 +238,7 @@ export function normalizeExp(d: Row, old?: Exp) {
     return { ...base, content: { intro: String(st.content?.intro || ''), chart }, questions };
   });
   if (steps.filter(s => s.type === 'prelab').length > 1) fail('課前檢核每個實驗只能有一個');
+  linkDiagnose(steps);
   const openFrom = String(d.openFrom || ''), openTo = String(d.openTo || '');
   if (!TIME.test(openFrom) || !TIME.test(openTo)) fail('開放時段格式不正確');
   const ids = new Set(steps.map(s => s.id));
@@ -383,6 +388,7 @@ export async function getExp(req: Req, me: Me, a: Row) {
       if (st.type === 'quiz') return { ...base, content: st.content, questions: st.questions.map(q => ({ id: q.id, stem: q.stem, options: q.options, points: q.points })) };
       if (st.type === 'reflect') return { ...base, content: st.content, reflect: reflectState(st, att?.answers || {}) };
       if (st.type === 'data') return { ...base, content: st.content, data: dataState(st, answers), ...(isTeamStep(st) ? { teamBy: teamBy(inp.tatt, st.id) } : {}) };
+      if (st.type === 'diagnose') return { ...base, content: st.content, diagnose: diagnoseState(st, answers), ...(isTeamStep(st) ? { teamBy: teamBy(inp.tatt, st.id) } : {}) };
       if (st.type === 'prelab') return { ...base, content: publicPrelabContent(st.content), prelab: prelabState(st, s, att) };
       const rounds = ups.filter(u => u.step_id === st.id);
       const rule = uploadRule(st.content, rounds);

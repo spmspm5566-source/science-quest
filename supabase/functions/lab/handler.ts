@@ -8,6 +8,7 @@ import * as U from './uploads.ts';
 import * as A from './ai.ts';
 import * as R from './reflect.ts';
 import * as D from './data.ts';
+import * as DG from './diagnose.ts';
 import * as P from './prelab.ts';
 import * as G from './group.ts';
 
@@ -19,13 +20,14 @@ const ACTIONS: Record<string, Fn> = {
   myExps: E.myExps, getExp: E.getExp, completeInfo: E.completeInfo, saveAnswers: E.saveAnswers, submit: E.submit,
   uploadStart: U.uploadStart, uploadFinish: U.uploadFinish, photoTicket: U.photoTicket,
   saveReflect: R.saveReflect, reflectFeedback: R.reflectFeedback, saveData: D.saveData,
+  diagnoseRun: DG.diagnoseRun, diagnoseRevise: DG.diagnoseRevise, diagnoseFinish: DG.diagnoseFinish,
   prelabStatus: P.prelabStatus, prelabSubmit: P.prelabSubmit, prelabGroup: P.prelabGroup, teamGroup: G.teamGroup,
   // 老師（每個函式自己檢查 requireTeacher／requireOwner）
   classes: E.classes, listExps: E.listExps, getExpT: E.getExpT, saveExp: E.saveExp, setStatus: E.setStatus, copyExp: E.copyExp,
   deleteExp: E.deleteExp, templates: E.templates, fromTemplate: E.fromTemplate, expProgress: E.expProgress,
   listUploads: U.listUploads, getUpload: U.getUpload, gradeUpload: U.gradeUpload, publishUploads: U.publishUploads,
   trialGrade: A.trialGrade, retryAi: A.retryAi, defaultRubric: A.defaultRubric,
-  reflectReport: R.reflectReport, reflectDraft: R.reflectDraft,
+  reflectReport: R.reflectReport, reflectDraft: R.reflectDraft, diagnoseReport: DG.diagnoseReport,
   prelabBoard: P.prelabBoard, prelabSetMember: P.prelabSetMember, prelabDraft: P.prelabDraft, teamAdjust: G.teamAdjust,
   // 系統管理者
   getAiSettings: A.getAiSettings, saveAiSettings: A.saveAiSettings, testAi: A.testAi, aiModels: A.aiModels,
