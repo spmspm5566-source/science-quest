@@ -277,6 +277,32 @@ describe('安平港潮汐關（限定觀念）', () => {
   });
 });
 
+describe('安平港浮力與壓力關', () => {
+  it('抽 8-1203、8-1204；同站兩關只有一個關卡王，跟著站裡最後一關（浮力 TN-10、潮汐 TN-09）', async () => {
+    const t = await setup();
+    const mk = (id: string, unit: string, concept: string) => ({ id, unit, stage: 'L1', form: 'single', concept, stem: id, status: 'PUBLISHED',
+      options: ['甲', '乙', '丙', '丁'].map(text => ({ text, images: [], misconception: '' })), answer: 'A' });
+    await t.db.insert('units', [{ code: '0703', name: '7-3日地月相對運動', ord: 3 }, { code: '8-1203', name: '6-3壓力', ord: 4 }, { code: '8-1204', name: '6-4浮力', ord: 5 }]);
+    await t.db.insert('concepts', [{ code: '0703-C05', unit: '0703', name: '潮汐' }]);
+    await t.db.insert('questions', [mk('0703-T1', '0703', '0703-C05'), mk('8-1203-P1', '8-1203', '8-1203-C01'), mk('8-1204-B1', '8-1204', '8-1204-C01')]);
+    const buoy = { id: 'buoyancy-quiz', stages: ['L1'], n: 2 }, tide = { id: 'tide-quiz', stages: ['L1'], n: 1 };
+    const cases: [string, object[], string, string][] = [
+      ['1231-901', [buoy], 'king-anping-0', 'TN-10'],
+      ['1232-901', [tide, buoy], 'king-anping-1', 'TN-10'],
+      ['1233-901', [buoy, tide], 'king-anping-1', 'TN-09'],
+    ];
+    for (const [code, levels, king, qid] of cases) {
+      await t.ok(TEACHER, 'saveSession', { session: { title: '浮力', cls: '901', settings: { minutes: 30 }, code, levels } });
+      const d = await t.ok(S1, 'join', { code, team: 'A' });
+      expect(d.levels.filter((L: any) => L.king).map((L: any) => L.id)).toEqual([king]);
+      expect(d.levels.at(-1).id).toBe(king);
+      const [row] = await t.db.select('escape_teams', { id: d.team.id });
+      expect([...row.questions['buoyancy-quiz']].sort()).toEqual(['8-1203-P1', '8-1204-B1']);
+      expect(row.questions[king]).toEqual([qid]);
+    }
+  });
+});
+
 describe('實體關（密碼比對）', () => {
   it('密碼必填、不送到平板、寬鬆比對、扣時、提示、老師看得到正解', async () => {
     const t = await setup();
