@@ -4,18 +4,19 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import type { Question } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, playerOf } from './context.ts';
 import {
-  type LevelDef, type SessionLevel, circuitPoints, drawLevel, gradeInput, inputSpec, isSimLevel, letterAt, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel, withKings,
+  type LevelDef, type SessionLevel, type Tour, circuitPoints, drawLevel, gradeInput, inputSpec, isSimLevel, letterAt, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel, withKings,
 } from './levels.ts';
 
-/** king＝府城科學趣每站加「關卡王」在地情境題（沒設定＝開） */
-export interface Settings { minutes: number; penalty: number; cooldown: number; input: boolean; reason: boolean; king: boolean }
-export const DEFAULT_SETTINGS: Settings = { minutes: 30, penalty: 30, cooldown: 0, input: false, reason: false, king: true };
+/** tour＝台南篇／世界篇（舊場次沒設定＝台南篇）；king＝府城科學趣每站加「關卡王」在地情境題（沒設定＝開） */
+export interface Settings { minutes: number; penalty: number; cooldown: number; input: boolean; reason: boolean; king: boolean; tour: Tour }
+export const DEFAULT_SETTINGS: Settings = { minutes: 30, penalty: 30, cooldown: 0, input: false, reason: false, king: true, tour: 'tainan' };
 export function normSettings(s: Row = {}): Settings {
   const n = (v: unknown, d: number, lo: number, hi: number) => { const x = Number(v); return isNaN(x) ? d : Math.max(lo, Math.min(hi, Math.round(x))); };
   return {
     minutes: n(s.minutes, 30, 1, 240), penalty: n(s.penalty, 30, 0, 600), cooldown: n(s.cooldown, 0, 0, 120),
     input: s.input === true || s.input === 1 || s.input === '1', reason: s.reason === true || s.reason === 1 || s.reason === '1',
     king: !(s.king === false || s.king === 0 || s.king === '0'),
+    tour: s.tour === 'world' ? 'world' : 'tainan',
   };
 }
 export const REASON_MIN = 8;
