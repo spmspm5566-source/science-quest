@@ -6,10 +6,13 @@
 // content = { intro, remindAfter, aiFill, questions: [q] }
 //   q = { id, kind:'single', stem, options:[], answer, hint }
 //     | { id, kind:'fill',   stem, accepts:[可接受答案], hint }
-//     | { id, kind:'order',  stem, items:[{ id, text }]（正確順序）, hint }
+//     | { id, kind:'order',  stem, items:[{ id, text, pic }]（正確順序）, hint }
+//     | { id, kind:'equip',  stem, items:[{ id, text, pic, need }], hint }                       選器材：把需要的（need）全部選起來
+//     | { id, kind:'mix',    stem, items:[{ id, text, pic }], cups:[{ name, item, amount, unit }], swap, hint }   配物質與用量：item＝物質索引；swap＝容器對調也算對
+//   pic＝網頁 pics.tsx 的圖代號（空白就只顯示文字）
 // 學生作答存在 lab_attempts.answers['prelab:<stepId>'] =
 //   { tries, passed, passedAt, last:{ qid: 值 }, wrong:[qid], wrongCount:{ qid: 次數 }, fillCache:{ qid:{ 正規化答案: 對錯 } }, unlockedGroup }
-//   值：單選＝原始選項索引；填空＝文字；排序＝項目 id 陣列
+//   值：單選＝原始選項索引；填空＝文字；排序＝項目 id 陣列；選器材＝選到的 id 陣列；配物質＝每個容器一筆 { item: id, amount, unit }
 // 分組：lab_members 的組號（學生自選／老師改）優先，空白就讀闖關系統本期「原班」分組（groups 表，只讀）。
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
@@ -17,7 +20,8 @@ import { type Exp, type Step, assertUnlocked, infoText, markDone, openAttempt, o
 import { askAiJson } from './ai.ts';
 import { hasTeamSteps } from './group.ts';
 
-export const KINDS = ['single', 'fill', 'order'];
+export const KINDS = ['single', 'fill', 'order', 'equip', 'mix'];
+export const UNITS = ['g', 'mL'];
 const keyOf = (stepId: string) => 'prelab:' + stepId;
 const QUEST_SCENE = '原班';
 const DEFAULT_GROUP_MAX = 8;
@@ -58,11 +62,30 @@ export function normalizePrelabContent(c: Row | undefined, label: string) {
     const items = (Array.isArray(q.items) ? q.items : []).map((o: Row | string) => ({
       id: typeof o === 'object' && /^o[0-9a-z]{1,16}$/.test(String(o?.id || '')) ? String(o.id) : '',
       text: text(typeof o === 'string' ? o : o?.text, 100),
+      pic: typeof o === 'object' && /^[a-z0-9_]{1,20}$/.test(String(o?.pic || '')) ? String(o.pic) : '',
+      ...(kind === 'equip' ? { need: typeof o === 'object' && !!o?.need } : {}),
     }));
-    if (items.length < 3 || items.length > 8 || items.some((o: Row) => !o.text)) fail(ql + '：排序題要 3～8 個項目且不可空白');
+    if (kind === 'order' && (items.length < 3 || items.length > 8 || items.some((o: Row) => !o.text))) fail(ql + '：排序題要 3～8 個項目且不可空白');
+    if (kind !== 'order') {
+      const what = kind === 'equip' ? '器材' : '物質', max = kind === 'equip' ? 20 : 8;
+      if (items.length < 2 || items.length > max || items.some((o: Row) => !o.text)) fail(ql + '：' + what + '要 2～' + max + ' 個且名稱不可空白');
+      if (new Set(items.map((o: Row) => o.text)).size !== items.length) fail(ql + '：' + what + '名稱不可以重複');
+    }
+    if (kind === 'equip' && (!items.some((o: Row) => o.need) || items.every((o: Row) => o.need))) fail(ql + '：要有需要的器材，也要有不需要的器材');
     const usedO = new Set<string>();
     items.forEach((o: Row) => { if (!o.id || usedO.has(o.id)) o.id = newId('o'); usedO.add(o.id); });
-    return { ...base, items };
+    if (kind !== 'mix') return { ...base, items };
+    const cups = (Array.isArray(q.cups) ? q.cups : []).map((c: Row, k: number) => {
+      const cl = ql + ' 第 ' + (k + 1) + ' 個容器', name = text(c?.name, 30), item = Number(c?.item), amount = Number(c?.amount);
+      if (!name) fail(cl + '：請輸入名稱');
+      if (!(Number.isInteger(item) && item >= 0 && item < items.length)) fail(cl + '：請選擇要放的物質');
+      if (!(amount > 0 && amount < 1e6)) fail(cl + '：用量要大於 0');
+      if (!UNITS.includes(c?.unit)) fail(cl + '：請選擇單位');
+      return { name, item, amount, unit: String(c.unit) };
+    });
+    if (!cups.length || cups.length > 4) fail(ql + '：容器要 1～4 個');
+    if (new Set(cups.map((c: Row) => c.name)).size !== cups.length) fail(ql + '：容器名稱不可以重複');
+    return { ...base, items, cups, swap: q.swap !== false };
   });
   const n = Math.round(Number(c.remindAfter));
   return {
@@ -87,6 +110,7 @@ function shuffle<T>(xs: T[], r: () => number) {
   return a;
 }
 
+const cardOf = (o: Row) => ({ id: o.id, text: o.text, pic: o.pic || '' });
 /** 學生看到的考卷：題目與選項打亂、不含正解；排序題的項目一定不是正確順序 */
 export function paperOf(st: Step, seed: string) {
   const r = rng(seed);
@@ -95,8 +119,9 @@ export function paperOf(st: Step, seed: string) {
     if (q.kind === 'single') return { ...base, options: shuffle(q.options.map((t: string, k: number) => ({ k, text: t })), r) };
     if (q.kind === 'fill') return base;
     let items = shuffle(q.items as Row[], r);
-    if (items.every((o, i) => o.id === q.items[i].id)) items = [...items.slice(1), items[0]];
-    return { ...base, items: items.map(o => ({ id: o.id, text: o.text })) };
+    if (q.kind === 'mix') return { ...base, items: items.map(cardOf), cups: q.cups.map((c: Row) => c.name), units: UNITS };
+    if (q.kind === 'order' && items.every((o, i) => o.id === q.items[i].id)) items = [...items.slice(1), items[0]];
+    return { ...base, items: items.map(cardOf) };
   });
 }
 
@@ -112,13 +137,38 @@ function cleanAnswers(st: Step, input: Row) {
     if (v === undefined || v === null) continue;
     if (q.kind === 'single') { const n = Number(v); if (Number.isInteger(n) && n >= 0 && n < q.options.length) out[q.id] = n; }
     else if (q.kind === 'fill') { const t = text(v, FILL_MAX); if (t) out[q.id] = t; }
-    else if (Array.isArray(v)) {
+    else if (q.kind === 'mix') {
+      const ids = new Set(q.items.map((o: Row) => o.id));
+      const arr = (Array.isArray(v) ? v : []).map((c: Row) => ({ item: String(c?.item || ''), amount: String(c?.amount ?? '').trim() === '' ? NaN : Number(c.amount), unit: String(c?.unit || '') }));
+      if (arr.length === q.cups.length && arr.every(c => ids.has(c.item) && Number.isFinite(c.amount) && UNITS.includes(c.unit))) out[q.id] = arr;
+    } else if (Array.isArray(v)) {
       const ids = new Set(q.items.map((o: Row) => o.id));
       const arr = [...new Set(v.map(String))].filter(x => ids.has(x));
-      if (arr.length === q.items.length) out[q.id] = arr;
+      if (q.kind === 'equip' ? arr.length : arr.length === q.items.length) out[q.id] = arr;
     }
   }
   return out;
+}
+
+function perms(n: number): number[][] {
+  return n ? perms(n - 1).flatMap(p => Array.from({ length: n }, (_, i) => [...p.slice(0, i), n - 1, ...p.slice(i)])) : [[]];
+}
+/** 圖形題哪裡不對（給學生看，不說是哪一樣）；空字串＝全對 */
+export function picNote(q: Row, a: unknown) {
+  if (!Array.isArray(a)) return '還沒作答';
+  if (q.kind === 'equip') {
+    const got = new Set(a), miss = q.items.some((o: Row) => o.need && !got.has(o.id)), extra = q.items.some((o: Row) => !o.need && got.has(o.id));
+    return [miss && '還缺需要的器材', extra && '多選了不需要的器材'].filter(Boolean).join('，也');
+  }
+  // 容器可以對調時，用最接近的配法來看是物質、數字還是單位不對
+  const orders = q.swap ? perms(q.cups.length) : [q.cups.map((_: Row, i: number) => i)];
+  const best = orders.map((p: number[]) => {
+    const bad = [0, 0, 0];
+    p.forEach((c, i) => { const w = q.cups[c], g = a[i] || {}; if (q.items[w.item].id !== g.item) bad[0]++; if (Number(w.amount) !== Number(g.amount)) bad[1]++; if (w.unit !== g.unit) bad[2]++; });
+    return bad;
+  }).sort((x: number[], y: number[]) => (x[0] + x[1] + x[2]) - (y[0] + y[1] + y[2]) || x[0] - y[0])[0];
+  const what = ['物質', '數字', '單位'].filter((_, i) => best[i]);
+  return what.length ? what.join('、') + '不對' : '';
 }
 
 const FILL_SYSTEM = [
@@ -167,6 +217,7 @@ async function gradeAll(req: Req, st: Step, answers: Row, cache: Row) {
     const a = answers[q.id];
     if (q.kind === 'single') return a !== Number(q.answer);
     if (q.kind === 'fill') return !fills[q.id];
+    if (q.kind === 'equip' || q.kind === 'mix') return !!picNote(q, a);
     return !Array.isArray(a) || a.join() !== q.items.map((o: Row) => o.id).join();
   }).map(q => q.id as string);
 }
@@ -262,11 +313,11 @@ export async function prelabView(req: Req, e: Exp, s: Student, att: Row | null) 
 export function prelabState(st: Step, s: Student, att: Row | null) {
   const d = stateOf(att, st.id);
   const tries = Number(d.tries) || 0;
-  const hints: Record<string, string> = {};
-  (d.wrong || []).forEach((id: string) => { const q = (st.content.questions as Row[]).find(x => x.id === id); if (q?.hint) hints[id] = q.hint; });
+  const hints: Record<string, string> = {}, notes: Record<string, string> = {};
+  (d.wrong || []).forEach((id: string) => { const q = (st.content.questions as Row[]).find(x => x.id === id); if (q?.hint) hints[id] = q.hint; if (q?.kind === 'equip' || q?.kind === 'mix') notes[id] = picNote(q, d.last?.[id]); });
   return {
     paper: paperOf(st, s.key + ':' + st.id + ':' + tries),
-    tries, passed: !!d.passed, last: d.last || {}, wrong: d.wrong || [], hints,
+    tries, passed: !!d.passed, last: d.last || {}, wrong: d.wrong || [], hints, notes,
   };
 }
 
@@ -410,14 +461,17 @@ const DRAFT_SYSTEM = [
 
 /**
  * 依實驗內容請 AI 產生課前檢核題目草稿（不存檔，老師在編輯器修改後再儲存）。
+ * 圖形題（選器材、配物質、有圖的排序）不出，原樣保留（kept='pic'）。
  * 逐題照編輯器目前的題型出（老師把填空改成單選，重出就是單選）；AI 沒照題型出或格式不對的那一題保留原題並標 kept。
  */
 export async function prelabDraft(req: Req, me: Me, a: Row) {
   requireTeacher(me);
   const d = a.exp || {};
   const cur = (((d.steps || []) as Row[]).find(s => s.type === 'prelab')?.content?.questions || []) as Row[];
-  const layout = cur.filter(q => KINDS.includes(q?.kind)).slice(0, 20);
-  if (!layout.length) fail('請先在課前檢核加入題目，AI 會照每一題的題型出題');
+  const all = cur.filter(q => KINDS.includes(q?.kind)).slice(0, 20);
+  const isPic = (q: Row) => !KIND_NAME[q.kind] || (q.kind === 'order' && (q.items || []).some((o: Row) => o?.pic));
+  const layout = all.filter(q => !isPic(q));
+  if (!layout.length) fail(all.length ? 'AI 只能出文字題，圖形題要自己設定' : '請先在課前檢核加入題目，AI 會照每一題的題型出題');
   const parts = ['實驗名稱：' + String(d.title || '（未命名）')];
   if (d.description) parts.push('說明：' + d.description);
   for (const st of (d.steps || []) as Row[]) {
@@ -451,5 +505,5 @@ export async function prelabDraft(req: Req, me: Me, a: Row) {
     return { ...q, kept: true };
   });
   if (questions.every((q: Row) => q.kept)) fail('AI 沒有照題型出題，請再試一次');
-  return questions;
+  return all.map(q => (isPic(q) ? { ...q, kept: 'pic' } : questions[layout.indexOf(q)]));
 }

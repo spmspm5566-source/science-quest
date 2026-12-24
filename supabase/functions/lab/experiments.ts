@@ -184,7 +184,7 @@ function normalizeInfoContent(c: Row | undefined, label: string) {
   const cards = (Array.isArray(c?.cards) ? c!.cards : []).map((x: Row, k: number) => {
     const text = String(x?.text || '').trim().slice(0, 300);
     if (!text) fail(label + '：流程圖第 ' + (k + 1) + ' 格沒有寫說明');
-    return { pic: /^[a-z0-9]{1,20}$/.test(String(x?.pic || '')) ? String(x.pic) : '', text, note: String(x?.note || '').trim().slice(0, 200) };
+    return { pic: /^[a-z0-9_]{1,20}$/.test(String(x?.pic || '')) ? String(x.pic) : '', text, note: String(x?.note || '').trim().slice(0, 200) };
   });
   if (cards.length > 12) fail(label + '：流程圖最多 12 格');
   return { text: String(c?.text || ''), ...(cards.length ? { cards } : {}) };

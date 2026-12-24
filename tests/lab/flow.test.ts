@@ -17,7 +17,7 @@ describe('實驗流程', () => {
     const { t, e } = await ready();
     expect((await t.ok(TEACHER, 'templates'))[0].id).toBe('glycerin51');
     expect(e.steps.map((s: any) => s.type)).toEqual(['info', 'prelab', 'data', 'photo', 'photo', 'diagnose', 'reflect', 'quiz', 'quiz']);
-    expect(e.steps[0].content.cards.map((c: any) => c.pic)).toEqual(['measure', 'heat', 'heat2', 'table', 'graph']);
+    expect(e.steps[0].content.cards.map((c: any) => c.pic)).toEqual(['measure', 'heat_tri', 'heat2_tri', 'table', 'graph']);
     expect(e.steps[3].content.compare).toBeUndefined();
     expect(e.steps[4].content.compare).toBe(true);
     const save = (cards: any): Promise<any> => t.call(TEACHER, 'saveExp', { exp: { ...e, steps: [{ ...e.steps[0], content: { text: '', cards } }, ...e.steps.slice(1)] } });
@@ -31,7 +31,8 @@ describe('實驗流程', () => {
     const { t, id, e } = await ready();
     const [info, pre, data, table, graph, , reflect] = e.steps;
     await t.ok(S1, 'completeInfo', { expId: id, stepId: info.id });
-    const answers = Object.fromEntries(pre.content.questions.map((q: any) => [q.id, q.kind === 'single' ? q.answer : q.kind === 'fill' ? q.accepts[0] : q.items.map((o: any) => o.id)]));
+    const answers = Object.fromEntries(pre.content.questions.map((q: any) => [q.id, q.kind === 'single' ? q.answer : q.kind === 'fill' ? q.accepts[0]
+      : q.kind === 'mix' ? q.cups.map((c: any) => ({ item: q.items[c.item].id, amount: c.amount, unit: c.unit })) : q.items.filter((o: any) => q.kind === 'order' || o.need).map((o: any) => o.id)]));
     await t.ok(S1, 'prelabGroup', { expId: id, stepId: pre.id, group: 1 });
     expect((await t.ok(S1, 'prelabSubmit', { expId: id, stepId: pre.id, answers })).doneStepIds).toContain(pre.id);
     await t.ok(S1, 'saveData', { expId: id, stepId: data.id, values: [[25, 28, 31, 34, 37, 40], [25, 30, 35, 40, 45, 50]], deltas: [[0, 3, 6, 9, 12, 15], [0, 5, 10, 15, 20, 25]], complete: true });
@@ -48,6 +49,6 @@ describe('實驗流程', () => {
     expect(g2.steps[6].id).toBe(reflect.id);
     t.setAi(() => ({ questions: [] }));
     await t.call(TEACHER, 'prelabDraft', { exp: e });
-    expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('步驟 1：燒杯裝 50 g 的水');
+    expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('步驟 1：用天平量取 50 g 的水');
   });
 });
