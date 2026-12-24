@@ -3,7 +3,7 @@
 // 整組（扣掉老師標缺席的）都通過，後面的步驟才解鎖。少數真的過不了的學生由老師在監看頁「核可」。
 // 不計分。實驗「開放中」但還沒到開放時間時，也可以先做課前檢核（例如前一天當功課）。
 //
-// content = { intro, remindAfter, aiFill, draftKinds:[AI 出題要用的題型], questions: [q] }
+// content = { intro, remindAfter, aiFill, questions: [q] }
 //   q = { id, kind:'single', stem, options:[], answer, hint }
 //     | { id, kind:'fill',   stem, accepts:[可接受答案], hint }
 //     | { id, kind:'order',  stem, items:[{ id, text }]（正確順序）, hint }
@@ -26,8 +26,6 @@ const FILL_MAX = 60;
 // ======================= 設定 =======================
 
 const text = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
-
-const pickKinds = (v: unknown) => KINDS.filter(k => Array.isArray(v) && v.includes(k));
 
 export function normalizePrelabContent(c: Row | undefined, label: string) {
   c = c || {};
@@ -71,7 +69,6 @@ export function normalizePrelabContent(c: Row | undefined, label: string) {
     intro: String(c.intro || ''),
     remindAfter: Number.isFinite(n) && n >= 1 && n <= 20 ? n : 3,
     aiFill: c.aiFill !== false,
-    ...(pickKinds(c.draftKinds).length ? { draftKinds: pickKinds(c.draftKinds) } : {}),
     questions,
   };
 }
@@ -398,33 +395,29 @@ export async function prelabSetMember(req: Req, me: Me, a: Row) {
   return true;
 }
 
-/** 出題指示：只提老師勾選的題型（沒勾的連範例都不要出現，AI 才不會照著出） */
-const draftSystem = (kinds: string[]) => {
-  const has = (k: string) => kinds.includes(k);
-  const NAME: Record<string, string> = { single: 'single 單選', fill: 'fill 填空', order: 'order 排序' };
-  const use = (...ks: string[]) => { const ok = ks.filter(has); return (ok.length ? ok : kinds).map(k => NAME[k]).join('或'); };
-  return [
+const KIND_NAME: Record<string, string> = { single: 'single 單選', fill: 'fill 填空', order: 'order 排序' };
+const DRAFT_SYSTEM = [
   '你是台灣國中自然科老師，要替一個實驗出「課前檢核」題目：學生做實驗前要答對全部題目、整組都通過才能開始實驗。',
-  '請出 6～8 題，涵蓋四個面向（每個面向至少 1 題）：',
-  '1. 實驗目的：這個實驗要探討什麼（' + use('single') + '）。',
-  '2. 變因：操縱變因、控制變因、應變變因各是什麼（' + use('fill', 'single') + '）。',
-  '3. 器材與步驟：用什麼器材做什麼（' + use('single') + '），以及步驟的正確順序（' + use('order') + '）。',
-  '4. 要記錄的數據：記什麼、每隔多久、單位（' + use('single', 'fill') + '）。',
-  '- kind 只能是 ' + kinds.join('、') + (kinds.length < KINDS.length ? '，老師不要其他題型，一題都不要出。' : '。'),
-  has('single') && '- single 給 3～4 個 options 與正確答案索引 answer（從 0 起算），accepts、items 給空陣列；題目用問句，不要留空格。錯誤選項要是學生常見的迷思。',
-  has('fill') && '- fill 的題目寫成「這個實驗的操縱變因是＿＿＿」；accepts 給 2～5 個可接受的說法（同義詞、常見寫法），options、items 給空陣列、answer 給 0。',
-  has('order') && '- order 的 items 是 4～6 個項目，依「正確順序」排列，options、accepts 給空陣列、answer 給 0。',
+  '老師已經排好每一題的題型，請照【題目安排】逐題出題：題數、題號 no、題型 kind 都要和安排完全一樣，不可以換題型。',
+  '- 安排裡有「目前題目」時，出的題目要考同一個重點，可以改寫得更清楚；目前題目的寫法和指定題型不合時（例如有空格但題型是單選），改寫成指定題型的寫法。',
+  '- 沒有「目前題目」時由你決定考什麼，整份題目盡量涵蓋：實驗目的、變因（操縱、控制、應變）、器材與步驟順序、要記錄的數據（記什麼、每隔多久、單位）。題目不要重複。',
+  '- single 單選：題目用問句，不要留空格；給 3～4 個 options 與正確答案索引 answer（從 0 起算），錯誤選項要是學生常見的迷思；accepts、items 給空陣列。',
+  '- fill 填空：題目寫成「這個實驗的操縱變因是＿＿＿＿。」這種有空格的句子；accepts 給 2～5 個可接受的說法（同義詞、常見寫法）；options、items 給空陣列、answer 給 0。',
+  '- order 排序：items 給 4～6 個項目，依「正確順序」排列；options、accepts 給空陣列、answer 給 0。',
   '- 每題給 hint：學生答錯時看的提示，指出去哪裡找答案或怎麼想，不可以直接說出答案（30 字內）。',
   '- 全部用繁體中文（台灣用語），國中生看得懂。',
-  ].filter(Boolean).join('\n');
-};
+].join('\n');
 
-/** 依實驗內容請 AI 產生課前檢核題目草稿，只出 a.kinds 勾選的題型（沒給＝三種都可以；不存檔，老師在編輯器修改後再儲存） */
+/**
+ * 依實驗內容請 AI 產生課前檢核題目草稿（不存檔，老師在編輯器修改後再儲存）。
+ * 逐題照編輯器目前的題型出（老師把填空改成單選，重出就是單選）；AI 沒照題型出或格式不對的那一題保留原題並標 kept。
+ */
 export async function prelabDraft(req: Req, me: Me, a: Row) {
   requireTeacher(me);
-  const kinds = a.kinds === undefined ? KINDS : pickKinds(a.kinds);
-  if (!kinds.length) fail('請至少勾選一種題型');
   const d = a.exp || {};
+  const cur = (((d.steps || []) as Row[]).find(s => s.type === 'prelab')?.content?.questions || []) as Row[];
+  const layout = cur.filter(q => KINDS.includes(q?.kind)).slice(0, 20);
+  if (!layout.length) fail('請先在課前檢核加入題目，AI 會照每一題的題型出題');
   const parts = ['實驗名稱：' + String(d.title || '（未命名）')];
   if (d.description) parts.push('說明：' + d.description);
   for (const st of (d.steps || []) as Row[]) {
@@ -432,17 +425,18 @@ export async function prelabDraft(req: Req, me: Me, a: Row) {
     if (st.type === 'data') parts.push('數據紀錄表：X 軸「' + (st.content?.xLabel || '') + '」各點 ' + (st.content?.x || []).join('、') + '；Y 軸「' + (st.content?.yLabel || '') + '」；資料線：' + (st.content?.series || []).map((x: Row) => x.name).join('、'));
     if (st.type === 'photo' && st.content?.prompt) parts.push('拍照說明：' + st.content.prompt);
   }
+  parts.push('【題目安排】共 ' + layout.length + ' 題\n' + layout.map((q, i) => `第 ${i + 1} 題｜題型：${KIND_NAME[q.kind]}` + (text(q.stem, 500) ? '｜目前題目：' + text(q.stem, 500).replace(/\s+/g, ' ') : '')).join('\n'));
   const { out } = await askAiJson(req, {
-    system: draftSystem(kinds), text: parts.join('\n\n'), maxTokens: 6000,
+    system: DRAFT_SYSTEM, text: parts.join('\n\n'), maxTokens: 6000,
     schema: {
       type: 'object', required: ['questions'], additionalProperties: false,
       properties: {
         questions: {
           type: 'array',
           items: {
-            type: 'object', required: ['kind', 'stem', 'options', 'answer', 'accepts', 'items', 'hint'], additionalProperties: false,
+            type: 'object', required: ['no', 'kind', 'stem', 'options', 'answer', 'accepts', 'items', 'hint'], additionalProperties: false,
             properties: {
-              kind: { type: 'string', enum: kinds }, stem: { type: 'string' }, options: { type: 'array', items: { type: 'string' } },
+              no: { type: 'integer' }, kind: { type: 'string', enum: [...new Set(layout.map(q => q.kind))] }, stem: { type: 'string' }, options: { type: 'array', items: { type: 'string' } },
               answer: { type: 'integer' }, accepts: { type: 'array', items: { type: 'string' } }, items: { type: 'array', items: { type: 'string' } }, hint: { type: 'string' },
             },
           },
@@ -450,7 +444,12 @@ export async function prelabDraft(req: Req, me: Me, a: Row) {
       },
     },
   });
-  const questions = (Array.isArray(out.questions) ? out.questions as Row[] : []).filter(q => kinds.includes(q?.kind));
-  if (!questions.length) fail('AI 回覆格式不正確，請再試一次');
-  return normalizePrelabContent({ questions }, 'AI 草稿').questions;
+  const drafts = (Array.isArray(out.questions) ? out.questions : []) as Row[];
+  const questions = layout.map((q, i) => {
+    const x = drafts.find(y => Number(y?.no) === i + 1);
+    try { if (x?.kind === q.kind) return normalizePrelabContent({ questions: [x] }, 'AI 草稿').questions[0]; } catch { /* 格式不對就保留原題 */ }
+    return { ...q, kept: true };
+  });
+  if (questions.every((q: Row) => q.kept)) fail('AI 沒有照題型出題，請再試一次');
+  return questions;
 }

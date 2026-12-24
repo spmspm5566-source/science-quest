@@ -199,24 +199,28 @@ describe('課前檢核', () => {
     const again = await t.ok(TEACHER, 'getExpT', { expId: e.expId });
     expect(again.steps[1].content.questions.map((q: any) => q.id)).toEqual(e.steps[1].content.questions.map((q: any) => q.id));
     expect(again.steps[1].content.questions[4].items.map((o: any) => o.id)).toEqual(e.steps[1].content.questions[4].items.map((o: any) => o.id));
-    t.setAi(() => ({ questions: [
-      { kind: 'single', stem: '目的？', options: ['甲', '乙', '丙'], answer: 2, accepts: [], items: [], hint: '看標題' },
-      { kind: 'fill', stem: '操縱變因是＿', options: [], answer: 0, accepts: ['物質種類', '物質種類'], items: [], hint: '' },
-      { kind: 'order', stem: '排序', options: [], answer: 0, accepts: [], items: ['一', '二', '三'], hint: '' },
-    ] }));
-    const qs = await t.ok(TEACHER, 'prelabDraft', { exp: e });
-    expect(qs.map((q: any) => q.kind)).toEqual(['single', 'fill', 'order']);
-    expect(qs[1].accepts).toEqual(['物質種類']);
-    expect(qs[2].items.map((o: any) => o.text)).toEqual(['一', '二', '三']);
-    expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('數據紀錄表：X 軸「加熱時間（秒）」');
-    // 只勾單選、排序：指示與格式都不提填空，AI 硬出的填空題丟掉；勾選會跟著實驗存起來
-    const qs2 = await t.ok(TEACHER, 'prelabDraft', { exp: e, kinds: ['single', 'order'] });
-    expect(qs2.map((q: any) => q.kind)).toEqual(['single', 'order']);
-    const body = t.ai.calls.at(-1)! as any;
-    expect(JSON.stringify(body.system)).not.toMatch(/fill|填空/);
-    expect(body.output_config.format.schema.properties.questions.items.properties.kind.enum).toEqual(['single', 'order']);
-    expect(await t.err(TEACHER, 'prelabDraft', { exp: e, kinds: [] })).toContain('至少勾選一種題型');
-    await t.ok(TEACHER, 'saveExp', { exp: { ...e, steps: [e.steps[0], { ...e.steps[1], content: { ...e.steps[1].content, draftKinds: ['single', '亂填'] } }, ...e.steps.slice(2)] } });
-    expect((await t.ok(TEACHER, 'getExpT', { expId: e.expId })).steps[1].content.draftKinds).toEqual(['single']);
+    // AI 草稿：逐題照編輯器目前的題型出；老師把填空改成單選，重出就是單選
+    const blank = { options: [], answer: 0, accepts: [], items: [], hint: '' };
+    const single = { ...blank, kind: 'single', options: ['甲', '乙', '丙'], answer: 2 };
+    const fill = { ...blank, kind: 'fill', accepts: ['物質種類', '物質種類'] };
+    const order = { ...blank, kind: 'order', items: ['一', '二', '三'] };
+    const layout = [{ kind: 'single', stem: '目的？' }, { kind: 'single', stem: '操縱變因是＿', options: ['', ''], answer: -1 }, { kind: 'fill', stem: '' }, { kind: 'order', stem: '排序' }];
+    const exp = { ...e, steps: [e.steps[0], { ...e.steps[1], content: { ...e.steps[1].content, questions: layout } }, ...e.steps.slice(2)] };
+    t.setAi(() => ({ questions: [{ no: 4, stem: '排序', ...order }, { no: 1, stem: '目的？', ...single }, { no: 2, stem: '操縱變因是什麼？', ...single }, { no: 3, stem: '每隔＿秒', ...fill }] }));
+    const qs = await t.ok(TEACHER, 'prelabDraft', { exp });
+    expect(qs.map((q: any) => q.kind)).toEqual(['single', 'single', 'fill', 'order']);
+    expect(qs[1]).toMatchObject({ stem: '操縱變因是什麼？', answer: 2 });
+    expect(qs[2].accepts).toEqual(['物質種類']);
+    expect(qs[3].items.map((o: any) => o.text)).toEqual(['一', '二', '三']);
+    expect(qs.some((q: any) => q.kept)).toBe(false);
+    const asked = t.ai.calls.at(-1)!.messages[0].content.at(-1).text;
+    expect(asked).toContain('數據紀錄表：X 軸「加熱時間（秒）」');
+    expect(asked).toContain('第 2 題｜題型：single 單選｜目前題目：操縱變因是＿');
+    // AI 某題硬出填空、某題漏出：那幾題保留老師原本的，其他照用；全部不對才報錯
+    t.setAi(() => ({ questions: [{ no: 1, stem: '新目的？', ...single }, { no: 2, stem: '操縱變因是＿', ...fill }, { no: 3, stem: '每隔＿秒', ...fill }] }));
+    const part = await t.ok(TEACHER, 'prelabDraft', { exp });
+    expect(part.map((q: any) => [q.kind, !!q.kept])).toEqual([['single', false], ['single', true], ['fill', false], ['order', true]]);
+    t.setAi(() => ({ questions: [{ no: 2, stem: '操縱變因是＿', ...fill }] }));
+    expect(await t.err(TEACHER, 'prelabDraft', { exp })).toContain('沒有照題型出題');
   });
 });
