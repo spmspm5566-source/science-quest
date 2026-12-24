@@ -209,5 +209,14 @@ describe('課前檢核', () => {
     expect(qs[1].accepts).toEqual(['物質種類']);
     expect(qs[2].items.map((o: any) => o.text)).toEqual(['一', '二', '三']);
     expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('數據紀錄表：X 軸「加熱時間（秒）」');
+    // 只勾單選、排序：指示與格式都不提填空，AI 硬出的填空題丟掉；勾選會跟著實驗存起來
+    const qs2 = await t.ok(TEACHER, 'prelabDraft', { exp: e, kinds: ['single', 'order'] });
+    expect(qs2.map((q: any) => q.kind)).toEqual(['single', 'order']);
+    const body = t.ai.calls.at(-1)! as any;
+    expect(JSON.stringify(body.system)).not.toMatch(/fill|填空/);
+    expect(body.output_config.format.schema.properties.questions.items.properties.kind.enum).toEqual(['single', 'order']);
+    expect(await t.err(TEACHER, 'prelabDraft', { exp: e, kinds: [] })).toContain('至少勾選一種題型');
+    await t.ok(TEACHER, 'saveExp', { exp: { ...e, steps: [e.steps[0], { ...e.steps[1], content: { ...e.steps[1].content, draftKinds: ['single', '亂填'] } }, ...e.steps.slice(2)] } });
+    expect((await t.ok(TEACHER, 'getExpT', { expId: e.expId })).steps[1].content.draftKinds).toEqual(['single']);
   });
 });
