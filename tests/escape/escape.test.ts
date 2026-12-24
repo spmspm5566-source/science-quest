@@ -251,6 +251,32 @@ describe('府城科學趣關卡王', () => {
   });
 });
 
+describe('安平港潮汐關（限定觀念）', () => {
+  it('只抽潮汐觀念的題目、老師改單元無效、和同單元的其他關不重複、站尾接關卡王 TN-09', async () => {
+    const t = await setup();
+    const mk = (id: string, concept: string) => ({ id, unit: '0703', stage: 'L1', form: 'single', concept, stem: id, status: 'PUBLISHED',
+      options: ['甲', '乙', '丙', '丁'].map(text => ({ text, images: [], misconception: '' })), answer: 'A' });
+    await t.db.insert('units', [{ code: '0703', name: '7-3日地月相對運動', ord: 3 }]);
+    await t.db.insert('concepts', [{ code: '0703-C05', unit: '0703', name: '潮汐' }]);
+    await t.db.insert('questions', [mk('0703-T1', '0703-C05'), mk('0703-T2', '0703-C05'), mk('0703-T3', '0703-C05'), mk('0703-M1', '0703-C01')]);
+    const tide = (await t.ok(TEACHER, 'catalog')).levels.find((l: any) => l.id === 'tide-quiz');
+    expect(tide).toMatchObject({ scope: '潮汐', counts: { L1: 3, L2: 0 }, loc: 'anping' });
+    const lv = (n: number) => [{ id: 'sky-quiz', units: ['0703'], stages: ['L1'], n: 2 }, { id: 'tide-quiz', units: ['0402'], stages: ['L1'], n }];
+    const base = { title: '潮汐', cls: '901', settings: { minutes: 30 } };
+    expect(await t.err(TEACHER, 'saveSession', { session: { ...base, code: '1230-901', levels: lv(4) } })).toContain('只有 3 題');
+    await t.ok(TEACHER, 'saveSession', { session: { ...base, code: '1230-901', levels: lv(2) } });
+    for (const team of ['A', 'B', 'C', 'D', 'E']) {
+      const d = await t.ok(S1, 'join', { code: '1230-901', team });
+      expect(d.levels.map((L: any) => L.id)).toEqual(['sky-quiz', 'king-observatory-0', 'tide-quiz', 'king-anping-1']);
+      const [row] = await t.db.select('escape_teams', { id: d.team.id });
+      const sky: string[] = row.questions['sky-quiz'], got: string[] = row.questions['tide-quiz'];
+      expect(got).toHaveLength(2);
+      got.forEach(id => { expect(id).toMatch(/^0703-T/); expect(sky).not.toContain(id); });
+      expect(row.questions['king-anping-1']).toEqual(['TN-09']);
+    }
+  });
+});
+
 describe('實體關（密碼比對）', () => {
   it('密碼必填、不送到平板、寬鬆比對、扣時、提示、老師看得到正解', async () => {
     const t = await setup();
@@ -335,10 +361,10 @@ describe.skipIf(!fs.existsSync(REAL))('真實題庫', () => {
   it('關卡庫的題目關都有足夠題目，輸入制可轉換的題目不少於 0', () => {
     const bank = JSON.parse(fs.readFileSync(REAL, 'utf8')).filter((q: any) => q.status === 'PUBLISHED').map(rowToQuestion);
     for (const L of CATALOG.filter(l => l.type === 'quiz')) {
-      const pool = levelPool(bank, L.units!, L.stages!);
+      const pool = levelPool(bank, L);
       expect(pool.length, L.id).toBeGreaterThanOrEqual(L.n! * 3);
     }
-    const elec = levelPool(bank, ['0402', '0403', '0404'], ['L1', 'L2', 'L3']);
+    const elec = levelPool(bank, { units: ['0402', '0403', '0404'], stages: ['L1', 'L2', 'L3'] });
     expect(elec.filter(q => inputSpec(q, true)).length).toBeGreaterThan(0);
   });
 });

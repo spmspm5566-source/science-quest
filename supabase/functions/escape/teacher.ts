@@ -14,7 +14,11 @@ export async function catalog(req: Req, me: Me) {
   bank.list.forEach(q => { if (escapeOK(q) && /^L[1-5]$/.test(q.stage)) { const c = (count[q.unit] ||= {}); c[q.stage] = (c[q.stage] || 0) + 1; } });
   const classes = [...new Set(req.roster.map(r => String(r.cls)))].sort();
   return {
-    levels: CATALOG,
+    // 限定觀念的關卡（例：潮汐）另外給各能力層級的可用題數
+    levels: CATALOG.map(L => (L.concepts ? {
+      ...L, counts: Object.fromEntries(['L1', 'L2', 'L3', 'L4', 'L5'].map(st => [st, levelPool(bank.list, { ...L, stages: [st] }).length])),
+      scope: L.concepts.map(c => bank.concepts[c] || c).join('、'),
+    } : L)),
     units: bank.units.filter(u => count[u.code]).map(u => ({ code: u.code, name: u.display_name || u.name, counts: count[u.code] })),
     classes, defaults: DEFAULT_SETTINGS,
   };
@@ -63,7 +67,7 @@ export async function saveSession(req: Req, me: Me, a: Row) {
   for (const l of levels) {
     const L = resolveLevel(l)!;
     if (L.type === 'quiz') {
-      const n = levelPool(bank.list, L.units!, L.stages!).length;
+      const n = levelPool(bank.list, L).length;
       if (!n) fail('「' + L.title + '」選的單元與關卡沒有可用的題目');
       if (n < L.n!) fail('「' + L.title + '」只有 ' + n + ' 題可用，題數請設在 ' + n + ' 以內');
     }

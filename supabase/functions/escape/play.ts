@@ -4,7 +4,7 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import type { Question } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, playerOf } from './context.ts';
 import {
-  type LevelDef, type SessionLevel, circuitPoints, draw, gradeInput, inputSpec, isSimLevel, letterAt, levelPool, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel, withKings,
+  type LevelDef, type SessionLevel, circuitPoints, drawLevel, gradeInput, inputSpec, isSimLevel, letterAt, normCode, optionPerm, physicalPoints, quizPoints, resolveLevel, withKings,
 } from './levels.ts';
 
 /** king＝府城科學趣每站加「關卡王」在地情境題（沒設定＝開） */
@@ -67,7 +67,7 @@ async function ensureQuestions(req: Req, t: Row, levels: LevelDef[]) {
   const bank = await req.bank();
   for (const L of levels) {
     if (L.type !== 'quiz' || qs[L.id]?.length) continue;
-    const picked = L.fixed ? L.fixed.map(id => bank.byId[id]).filter(Boolean) : draw(levelPool(bank.list, L.units!, L.stages!), L.n!);
+    const picked = L.fixed ? L.fixed.map(id => bank.byId[id]).filter(Boolean) : drawLevel(bank.list, L, Object.values(qs).flat().map(id => bank.byId[id]).filter(Boolean));
     if (!picked.length) fail('「' + L.title + '」在題庫裡找不到可用的題目，請老師檢查這關的單元與關卡設定');
     qs[L.id] = picked.map(q => q.id);
     picked.forEach(q => { if (q.form === 'single') perms[q.id] = optionPerm(q); });
