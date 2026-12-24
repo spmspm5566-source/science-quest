@@ -5,7 +5,7 @@
 // 保留原始數據：學生上傳手繪圖（看得到電腦圖）或診斷過之後，數據就鎖住，只有在這一步選 fix／redo 並寫原因才能改；
 // 每次診斷都存下當時的整份數據，老師看得到每一版與修改原因（diagnoseReport）。
 //
-// content = { intro, team }（team 自動跟著它診斷的數據步驟：整組交的數據就整組一份診斷）
+// content = { intro, hints, team }（team 自動跟著它診斷的數據步驟：整組交的數據就整組一份診斷）
 // 作答存在 lab_attempts.answers['diagnose:<stepId>'] = { runs: Run[], revise: { kind, reason, at, by } | null, explain: { missed, variable } | null, finished }
 // 第一次填完的數據另存 answers['orig:<數據步驟 id>']
 import type { Row } from '../_shared/db.ts';
@@ -14,6 +14,7 @@ import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, stu
 import { askAiJson } from './ai.ts';
 import { dataState, dataText, isFull, wrongDeltas } from './data.ts';
 import { byPatch, isTeamKey, isTeamStep, parseTeamKey, teamBy, teamInputs, teamLabel, teamTarget, writeTeamAnswers } from './group.ts';
+import { hintView } from './hint.ts';
 import { type Pt, outliers } from './trend.ts';
 
 export const MAX_RUNS = 3;
@@ -29,7 +30,7 @@ interface Run { at: string; by: string; data: Data; suspects: Suspect[]; ai: AiS
 
 // ---------- 設定 ----------
 
-export const normalizeDiagnoseContent = (c: Row | undefined) => ({ intro: String(c?.intro || '').trim().slice(0, 1000), team: false });
+export const normalizeDiagnoseContent = (c: Row | undefined) => ({ intro: String(c?.intro || '').trim().slice(0, 1000), hints: c?.hints !== false, team: false });
 
 /** 這個診斷步驟看的是哪一個數據步驟：前面最近的一個 */
 export const dataStepOf = (e: { steps: Step[] }, st: Step) => e.steps.slice(0, e.steps.findIndex(x => x.id === st.id)).filter(x => x.type === 'data').at(-1);
@@ -103,7 +104,7 @@ export async function dataLock(req: Req, e: Exp, dataSt: Step, answers: Row, att
   return up ? '已經上傳手繪圖，原始數據要保留' + how : '';
 }
 
-async function loadDiagnose(req: Req, me: Me, a: Row) {
+export async function loadDiagnose(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const e = await studentExp(req, s, a.expId);
   const att = await openAttempt(req, s, e);
@@ -282,7 +283,7 @@ export async function diagnoseReport(req: Req, me: Me, a: Row) {
       const s: Pick<Student, 'cls' | 'seat' | 'name'> | null | undefined = tm ? { cls: tm.cls, seat: '', name: teamLabel(tm.group) } : req.studentByKey(att.student_key);
       const orig = att.answers?.[origKey(d.id)], state = diagnoseState(st, att.answers || {});
       if (!s || (!orig && !state.runs.length)) return [];
-      return [{ key: att.student_key, cls: s.cls, seat: s.seat, name: s.name, orig: orig || null, ...state, by: team ? teamBy(att, st.id) : null }];
+      return [{ key: att.student_key, cls: s.cls, seat: s.seat, name: s.name, orig: orig || null, ...state, hints: hintView(st, att.answers || {}), by: team ? teamBy(att, st.id) : null }];
     }).sort((m, n) => m.cls.localeCompare(n.cls, 'zh-Hant', { numeric: true }) || Number(m.seat) - Number(n.seat) || m.name.localeCompare(n.name, 'zh-Hant', { numeric: true }));
     const c = d.content;
     return { stepId: st.id, title: st.title, team, data: { title: d.title, xLabel: c.xLabel, yLabel: c.yLabel, deltaLabel: c.delta ? c.deltaLabel : '', series: c.series }, rows };

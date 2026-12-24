@@ -102,8 +102,10 @@ export async function teamInputs(req: Req, e: Exp, s: Student | null, att: Row |
   const ids = new Set(e.steps.filter(isTeamStep).map(st => st.id));
   const answers: Row = { ...(att?.answers || {}) };
   for (const st of e.steps.filter(x => isTeamStep(x) && x.type !== 'photo')) {
-    const k = st.type + ':' + st.id, v = tatt?.answers?.[k];
-    if (v) answers[k] = v; else delete answers[k];
+    for (const k of [st.type + ':' + st.id, 'hint:' + st.id]) {
+      const v = tatt?.answers?.[k];
+      if (v) answers[k] = v; else delete answers[k];
+    }
   }
   const uploads = own.filter(u => !ids.has(u.step_id));
   if (tatt) uploads.push(...(await req.db.select('lab_uploads', { attempt_id: tatt.id }, { order: [['round', 'asc']] })).filter(u => ids.has(u.step_id)));

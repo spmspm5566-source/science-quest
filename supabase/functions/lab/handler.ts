@@ -9,6 +9,7 @@ import * as A from './ai.ts';
 import * as R from './reflect.ts';
 import * as D from './data.ts';
 import * as DG from './diagnose.ts';
+import * as H from './hint.ts';
 import * as P from './prelab.ts';
 import * as G from './group.ts';
 
@@ -20,7 +21,7 @@ const ACTIONS: Record<string, Fn> = {
   myExps: E.myExps, getExp: E.getExp, completeInfo: E.completeInfo, saveAnswers: E.saveAnswers, submit: E.submit,
   uploadStart: U.uploadStart, uploadFinish: U.uploadFinish, photoTicket: U.photoTicket,
   saveReflect: R.saveReflect, reflectFeedback: R.reflectFeedback, saveData: D.saveData,
-  diagnoseRun: DG.diagnoseRun, diagnoseRevise: DG.diagnoseRevise, diagnoseFinish: DG.diagnoseFinish,
+  diagnoseRun: DG.diagnoseRun, diagnoseRevise: DG.diagnoseRevise, diagnoseFinish: DG.diagnoseFinish, hintOpen: H.hintOpen,
   prelabStatus: P.prelabStatus, prelabSubmit: P.prelabSubmit, prelabGroup: P.prelabGroup, teamGroup: G.teamGroup,
   // 老師（每個函式自己檢查 requireTeacher／requireOwner）
   classes: E.classes, listExps: E.listExps, getExpT: E.getExpT, saveExp: E.saveExp, setStatus: E.setStatus, copyExp: E.copyExp,

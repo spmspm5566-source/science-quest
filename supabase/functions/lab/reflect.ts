@@ -2,7 +2,7 @@
 // 不計分。每題可複選預設選項（老師可改）＋自己打字；「無／無法判斷」這類互斥選項不能和其他選項同時勾。
 // AI 回饋會對照學生上傳的紀錄頁照片，每人每步最多 2 次。
 //
-// content = { intro, aiFeedback: boolean, items: [{ id, prompt, multi, options: [{ text, exclusive }] }] }
+// content = { intro, aiFeedback: boolean, hints: boolean, items: [{ id, prompt, multi, options: [{ text, exclusive }] }] }
 // 學生作答存在 lab_attempts.answers['reflect:<stepId>'] = { picks: { itemId: number[] }, texts: { itemId: string }, feedback: [{ at, text, model }] }
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, fail, newId, requireStudent, requireTeacher } from './context.ts';
@@ -10,6 +10,7 @@ import { type Exp, type Step, assertUnlocked, infoText, markDone, openAttempt, o
 import { askAiJson } from './ai.ts';
 import { dataText } from './data.ts';
 import { teamInputs } from './group.ts';
+import { hintView } from './hint.ts';
 
 export const FEEDBACK_LIMIT = 2;
 const TEXT_MAX = 500;
@@ -36,7 +37,7 @@ export function normalizeReflectContent(c: Row | undefined, label: string) {
   // id 要穩定（作答用 id 對應），重複或沒有才產生新的
   const used = new Set<string>();
   items.forEach((it: Row) => { if (!it.id || used.has(it.id)) it.id = newId('r'); used.add(it.id); });
-  return { intro: String(c.intro || ''), aiFeedback: c.aiFeedback !== false, items };
+  return { intro: String(c.intro || ''), aiFeedback: c.aiFeedback !== false, hints: c.hints !== false, items };
 }
 
 // ---------- 學生 ----------
@@ -52,7 +53,7 @@ export function reflectState(st: Step, answers: Row) {
 }
 
 /** 整理學生送來的勾選與文字；違反單選／互斥規則就丟錯 */
-function cleanInput(st: Step, a: Row) {
+export function cleanInput(st: Step, a: Row) {
   const picks: Record<string, number[]> = {}, texts: Record<string, string> = {};
   for (const it of st.content.items as Row[]) {
     const raw = Array.isArray(a.picks?.[it.id]) ? a.picks[it.id] : [];
@@ -71,7 +72,7 @@ function cleanInput(st: Step, a: Row) {
 const missingItems = (st: Step, picks: Row, texts: Row) =>
   (st.content.items as Row[]).map((it, j) => (picks[it.id]?.length || texts[it.id] ? 0 : j + 1)).filter(Boolean);
 
-async function loadReflect(req: Req, me: Me, a: Row) {
+export async function loadReflect(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const e = await studentExp(req, s, a.expId);
   const att = await openAttempt(req, s, e);
@@ -178,7 +179,7 @@ export async function reflectReport(req: Req, me: Me, a: Row) {
     const answers: Record<string, Row> = {};
     for (const st of steps) {
       const d = reflectState(st, att?.answers || {});
-      answers[st.id] = { picks: d.picks, texts: d.texts, feedback: d.feedback.map((f: Row) => f.text), done: (att?.done_steps || []).includes(st.id) };
+      answers[st.id] = { picks: d.picks, texts: d.texts, feedback: d.feedback.map((f: Row) => f.text), hints: hintView(st, att?.answers || {}), done: (att?.done_steps || []).includes(st.id) };
     }
     return { key: s.key, cls: s.cls, seat: s.seat, name: s.name, state: att ? att.status : 'not_started', answers };
   }).sort((x, y) => x.cls.localeCompare(y.cls, 'zh-Hant', { numeric: true }) || Number(x.seat) - Number(y.seat));

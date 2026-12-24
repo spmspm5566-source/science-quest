@@ -17,6 +17,7 @@ import { TEMPLATES } from './templates.ts';
 import { normalizeReflectContent, reflectState } from './reflect.ts';
 import { dataState, normalizeDataContent } from './data.ts';
 import { diagnoseState, linkDiagnose, normalizeDiagnoseContent } from './diagnose.ts';
+import { hintView, withoutHints } from './hint.ts';
 import { groupCtx, normalizePrelabContent, prelabState, prelabView, publicPrelabContent } from './prelab.ts';
 import { isTeamKey, isTeamStep, hasTeamSteps, syncOnOpen, syncTeamDone, teamBy, teamInputs, teamKey, teamMemberAtts, teamViewOf } from './group.ts';
 
@@ -386,9 +387,9 @@ export async function getExp(req: Req, me: Me, a: Row) {
       const base: Row = { id: st.id, type: st.type, title: st.title };
       if (st.type === 'info') return { ...base, content: st.content };
       if (st.type === 'quiz') return { ...base, content: st.content, questions: st.questions.map(q => ({ id: q.id, stem: q.stem, options: q.options, points: q.points })) };
-      if (st.type === 'reflect') return { ...base, content: st.content, reflect: reflectState(st, att?.answers || {}) };
+      if (st.type === 'reflect') return { ...base, content: st.content, reflect: reflectState(st, att?.answers || {}), hints: hintView(st, answers) };
       if (st.type === 'data') return { ...base, content: st.content, data: dataState(st, answers), ...(isTeamStep(st) ? { teamBy: teamBy(inp.tatt, st.id) } : {}) };
-      if (st.type === 'diagnose') return { ...base, content: st.content, diagnose: diagnoseState(st, answers), ...(isTeamStep(st) ? { teamBy: teamBy(inp.tatt, st.id) } : {}) };
+      if (st.type === 'diagnose') return { ...base, content: st.content, diagnose: diagnoseState(st, answers), hints: hintView(st, answers), ...(isTeamStep(st) ? { teamBy: teamBy(inp.tatt, st.id) } : {}) };
       if (st.type === 'prelab') return { ...base, content: publicPrelabContent(st.content), prelab: prelabState(st, s, att) };
       const rounds = ups.filter(u => u.step_id === st.id);
       const rule = uploadRule(st.content, rounds);
@@ -400,7 +401,7 @@ export async function getExp(req: Req, me: Me, a: Row) {
         ...(team ? { teamBy: teamBy(inp.tatt, st.id) } : {}),
       };
     }),
-    doneStepIds: att?.done_steps || [], answers: att?.answers || {}, submitted: att?.status === 'submitted', result: null,
+    doneStepIds: att?.done_steps || [], answers: withoutHints(att?.answers || {}), submitted: att?.status === 'submitted', result: null,
   };
   if (att?.status === 'submitted') {
     const { flat: _f, ...r } = buildResult(e, answers, ups, inp.adj);
