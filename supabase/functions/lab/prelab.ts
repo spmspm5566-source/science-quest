@@ -13,7 +13,7 @@
 // 分組：lab_members 的組號（學生自選／老師改）優先，空白就讀闖關系統本期「原班」分組（groups 表，只讀）。
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
-import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, recomputeScore, studentExp } from './experiments.ts';
+import { type Exp, type Step, assertUnlocked, infoText, markDone, openAttempt, ownExp, recomputeScore, studentExp } from './experiments.ts';
 import { askAiJson } from './ai.ts';
 import { hasTeamSteps } from './group.ts';
 
@@ -421,7 +421,7 @@ export async function prelabDraft(req: Req, me: Me, a: Row) {
   const parts = ['實驗名稱：' + String(d.title || '（未命名）')];
   if (d.description) parts.push('說明：' + d.description);
   for (const st of (d.steps || []) as Row[]) {
-    if (st.type === 'info' && st.content?.text) parts.push('【' + st.title + '】\n' + String(st.content.text).slice(0, 2000));
+    if (st.type === 'info' && infoText(st.content)) parts.push('【' + st.title + '】\n' + infoText(st.content));
     if (st.type === 'data') parts.push('數據紀錄表：X 軸「' + (st.content?.xLabel || '') + '」各點 ' + (st.content?.x || []).join('、') + '；Y 軸「' + (st.content?.yLabel || '') + '」；資料線：' + (st.content?.series || []).map((x: Row) => x.name).join('、'));
     if (st.type === 'photo' && st.content?.prompt) parts.push('拍照說明：' + st.content.prompt);
   }

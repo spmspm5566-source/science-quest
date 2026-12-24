@@ -1,11 +1,13 @@
 // 內建實驗範本（老師「從範本建立」後再修改）。題目為本系統自編，非取自任何教科書或其他系統。
 // 由 GAS 版 Templates.gs 移植；步驟、題目 id 在存檔時產生。
 import type { Row } from '../_shared/db.ts';
+import { glycerin51 } from './template_glycerin.ts';
 
 export const TEMPLATES: Record<string, Row> = {
+  glycerin51,
   heat51: {
     title: '物體受熱後溫度上升的比較',
-    tag: '國中自然 2 上｜實驗 5-1',
+    tag: '國中自然 2 上｜實驗 5-1（水與沙拉油）',
     description: '比較相同質量的水與沙拉油，在相同加熱條件下溫度上升的快慢。',
     status: 'draft',
     unlockMode: 'sequential',

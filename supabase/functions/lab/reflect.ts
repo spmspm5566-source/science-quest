@@ -6,7 +6,7 @@
 // 學生作答存在 lab_attempts.answers['reflect:<stepId>'] = { picks: { itemId: number[] }, texts: { itemId: string }, feedback: [{ at, text, model }] }
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, fail, newId, requireStudent, requireTeacher } from './context.ts';
-import { type Exp, type Step, assertUnlocked, markDone, openAttempt, ownExp, studentExp } from './experiments.ts';
+import { type Exp, type Step, assertUnlocked, infoText, markDone, openAttempt, ownExp, studentExp } from './experiments.ts';
 import { askAiJson } from './ai.ts';
 import { dataText } from './data.ts';
 import { teamInputs } from './group.ts';
@@ -207,7 +207,7 @@ export async function reflectDraft(req: Req, me: Me, a: Row) {
   const parts = ['實驗名稱：' + String(d.title || '（未命名）')];
   if (d.description) parts.push('說明：' + d.description);
   for (const st of (d.steps || []) as Row[]) {
-    if (st.type === 'info' && st.content?.text) parts.push('【' + st.title + '】\n' + String(st.content.text).slice(0, 2000));
+    if (st.type === 'info' && infoText(st.content)) parts.push('【' + st.title + '】\n' + infoText(st.content));
     if (st.type === 'photo') {
       if (st.content?.prompt) parts.push('拍照說明：' + st.content.prompt);
       if (st.content?.referenceData) parts.push('標準答案數據：' + st.content.referenceData);

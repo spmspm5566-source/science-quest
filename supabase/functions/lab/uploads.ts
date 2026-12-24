@@ -2,6 +2,7 @@
 //
 // 照片步驟 content：{ prompt, photoCount 1~3, maxRetries 0~3, gradingMode 'manual'|'ai'|'ai_review',
 //   strictness 'strict'|'normal'|'lenient', referenceData 標準答案數據（只給 AI／老師）, rubric [{ name, check, points }],
+//   compare 手繪關係圖：學生上傳這一步之前，網頁不顯示電腦依數據畫的圖；上傳後和照片並排對照,
 //   team 整組交一份（見 group.ts：上傳存在小組共用紀錄，老師批一次套用全組） }
 // lab_uploads 一列＝某步驟的第 round 次；grade_status：pending 待批改／draft 老師已批未發佈／published 學生看得到
 // 批改結果：{ items:[{ name, result, comment, score, points }], comment, score, max, gradedBy, gradedAt }
@@ -34,12 +35,13 @@ export function normalizePhotoContent(c: Row | undefined, label: string) {
     gradingMode: AI_MODES.includes(c.gradingMode) ? c.gradingMode : 'manual',
     strictness: STRICTNESS_TEXT[c.strictness] ? c.strictness : 'normal',
     referenceData: String(c.referenceData || '').trim(), rubric, team: !!c.team,
+    ...(c.compare ? { compare: true } : {}),
   };
 }
 
 /** 學生看得到的照片步驟設定（不含檢查內容、標準答案數據） */
 export const publicPhotoContent = (c: Row) => ({
-  prompt: c.prompt, photoCount: c.photoCount, maxRetries: c.maxRetries, gradingMode: c.gradingMode, team: !!c.team,
+  prompt: c.prompt, photoCount: c.photoCount, maxRetries: c.maxRetries, gradingMode: c.gradingMode, team: !!c.team, compare: !!c.compare,
   rubric: (c.rubric || []).map((r: Row) => ({ name: r.name, points: r.points })),
 });
 

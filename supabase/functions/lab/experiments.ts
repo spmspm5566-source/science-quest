@@ -172,6 +172,22 @@ const expOut = (e: Exp) => ({
 
 const TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})?$/;
 
+/**
+ * 說明頁 content = { text, cards?: [{ pic, text, note }] }
+ * cards＝流程圖，一格一個步驟；pic 是網頁內建圖的代號（web/src/pics.tsx），空白＝不放圖；note＝⚠️ 提醒
+ */
+function normalizeInfoContent(c: Row | undefined, label: string) {
+  const cards = (Array.isArray(c?.cards) ? c!.cards : []).map((x: Row, k: number) => {
+    const text = String(x?.text || '').trim().slice(0, 300);
+    if (!text) fail(label + '：流程圖第 ' + (k + 1) + ' 格沒有寫說明');
+    return { pic: /^[a-z0-9]{1,20}$/.test(String(x?.pic || '')) ? String(x.pic) : '', text, note: String(x?.note || '').trim().slice(0, 200) };
+  });
+  if (cards.length > 12) fail(label + '：流程圖最多 12 格');
+  return { text: String(c?.text || ''), ...(cards.length ? { cards } : {}) };
+}
+/** 說明頁的全部文字（給 AI 出題用） */
+export const infoText = (c: Row | undefined) => [String(c?.text || ''), ...((c?.cards || []) as Row[]).map((x, k) => '步驟 ' + (k + 1) + '：' + String(x.text || '') + (x.note ? '（注意：' + x.note + '）' : ''))].filter(Boolean).join('\n').slice(0, 3000);
+
 /** 驗證並整理前端送來的實驗；步驟、題目沿用舊 id（作答紀錄才不會脫鉤），新的就產生 */
 export function normalizeExp(d: Row, old?: Exp) {
   const title = String(d.title || '').trim();
@@ -186,7 +202,7 @@ export function normalizeExp(d: Row, old?: Exp) {
     if (!String(st.title || '').trim()) fail(label + '：請輸入標題');
     const id = st.id && oldSteps.has(st.id) ? String(st.id) : newId('s');
     const base = { id, type: st.type, title: String(st.title).trim() };
-    if (st.type === 'info') return { ...base, content: { text: String(st.content?.text || '') }, questions: [] };
+    if (st.type === 'info') return { ...base, content: normalizeInfoContent(st.content, label), questions: [] };
     if (st.type === 'photo') return { ...base, content: normalizePhotoContent(st.content, label), questions: [] };
     if (st.type === 'reflect') return { ...base, content: normalizeReflectContent(st.content, label), questions: [] };
     if (st.type === 'data') return { ...base, content: normalizeDataContent(st.content, label), questions: [] };
