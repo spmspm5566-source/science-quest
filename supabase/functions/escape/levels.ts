@@ -20,6 +20,7 @@ export interface LevelDef {
   fragment: string;          // 預設密碼碎片（老師可以在場次改）
   units?: string[];          // quiz：題庫單元代碼
   stages?: string[];         // quiz：題庫關卡 L1～L5
+  concepts?: string[];       // quiz：只抽這些觀念的題目（有設定時單元固定，老師只能改能力層級與題數）
   n?: number;                // quiz：每隊題數
   tasks?: CircuitTask[];     // circuit、optics
   steps?: string;            // physical：給學生看的任務說明（到哪裡、做什麼）
@@ -67,6 +68,11 @@ export const CATALOG: LevelDef[] = [
     id: 'sky-quiz', type: 'quiz', chapter: '南瀛天文館', region: 5, loc: 'observatory', title: '大內的星空',
     npc: '我是天文館解說員星星姐。大內光害少，是看星星的好地方。今晚要帶遊客觀星，先考考你們：星星、月亮和太陽是怎麼運行的？',
     fragment: '27', units: ['0701', '0702', '0703'], stages: ['L1', 'L2', 'L3'], n: 6,
+  },
+  {
+    id: 'tide-quiz', type: 'quiz', chapter: '安平港', region: 3, loc: 'anping', title: '船長的潮汐表',
+    npc: '我是安平漁港的船長阿財。船要等水位夠高才好進出港，算錯潮汐就得在外海乾等！先證明你們看得懂海水的漲退。',
+    fragment: '12', units: ['0703'], concepts: ['0703-C05'], stages: ['L1', 'L2', 'L3'], n: 5,
   },
   {
     id: 'light-optics', type: 'optics', chapter: '國聖港燈塔', region: 3, loc: 'lighthouse', title: '最西燈塔的光路',
@@ -128,7 +134,7 @@ export function resolveLevel(s: SessionLevel): LevelDef | null {
   }
   return {
     ...d, fragment: s.fragment ?? d.fragment,
-    units: s.units?.length ? s.units : d.units, stages: s.stages?.length ? s.stages : d.stages,
+    units: s.units?.length && !d.concepts ? s.units : d.units, stages: s.stages?.length ? s.stages : d.stages,
     n: Math.max(1, Math.min(20, Number(s.n) || d.n || 6)),
   };
 }
@@ -138,8 +144,16 @@ export function resolveLevel(s: SessionLevel): LevelDef | null {
 export function escapeOK(q: Question): boolean {
   return (q.form === 'single' || q.form === 'numeric') && autoOK(q) && !q.groupId && !q.groupText;
 }
-export function levelPool(bank: Question[], units: string[], stages: string[]): Question[] {
-  return bank.filter(q => units.includes(q.unit) && stages.includes(q.stage) && escapeOK(q));
+export function levelPool(bank: Question[], L: Pick<LevelDef, 'units' | 'stages' | 'concepts'>): Question[] {
+  return bank.filter(q => L.units!.includes(q.unit) && L.stages!.includes(q.stage) && (!L.concepts || L.concepts.includes(q.concept)) && escapeOK(q));
+}
+
+/** 抽一關的題目：避開這隊其他關已經有的題目（同題群組也算）；剩下的不夠才允許重複 */
+export function drawLevel(bank: Question[], L: LevelDef, used: Question[]): Question[] {
+  const pool = levelPool(bank, L);
+  const ids = new Set(used.map(q => q.id)), dups = new Set(used.map(q => q.dupGroup).filter(Boolean));
+  const fresh = draw(pool.filter(q => !ids.has(q.id) && !dups.has(q.dupGroup)), L.n!);
+  return fresh.length >= L.n! ? fresh : draw(pool, L.n!);
 }
 
 /** 抽 n 題：觀念輪流抽（盡量不同觀念），同題群組只取一題 */
