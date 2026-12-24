@@ -158,6 +158,28 @@ def add_ai(questions):
         print(f"{mod.UNIT} AI 選擇題：{len(mod.ITEMS)} 題（{f.name}）")
 
 
+def add_local(questions, concept_codes):
+    """府城科學趣的在地情境題（2026-12-24 老師同意）：工具/府城情境題.py 的 ITEMS，可自動組卷；密室關卡王也用同一個 ID。"""
+    import importlib.util
+    f = ROOT / "工具/府城情境題.py"
+    spec = importlib.util.spec_from_file_location("tn_local", f)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    have, units = {q["id"] for q in questions}, {q["unit"] for q in questions}
+    for qid, unit, stage, types, concept, diff, stem, opts, ans, expl in mod.ITEMS:
+        if len(set(opts)) != 4 or ans not in "ABCD" or qid in have or unit not in units or concept not in concept_codes:
+            raise ValueError(f"{f.name} {qid} 選項／答案／ID／單元／觀念不對")
+        questions.append({
+            "id": qid, "unit": unit, "stage": stage, "form": "single", "types": types,
+            "concept": concept, "stem": stem, "stem_images": [], "group_id": "", "group_text": "", "group_images": [],
+            "options": [{"text": t, "images": [], "misconception": ""} for t in opts],
+            "answer": ans, "tolerance": 0.0, "explanation": expl, "explanation_images": [],
+            "explanation_source": "自編（老師已審）", "dup_group": "", "auto_paper": True, "difficulty": diff,
+            "source_type": "府城情境", "source_name": "府城科學趣", "year": "", "adapted": False,
+            "note": "密室關卡王（工具/府城情境題.py）", "status": "PUBLISHED", "concepts": []})
+    print(f"府城情境題：{len(mod.ITEMS)} 題")
+
+
 def add_recite(questions):
     """L0 背誦（2026-12-16 老師決定）：工具/背誦_*.py 的學習單，每一格一題（form＝cloze）。
     題幹＝整句（{{答案}} 標出所有格子），答案＝這一格（| 分開可接受的寫法），同題群組＝同一句。"""
@@ -306,6 +328,7 @@ def main():
     for q in questions:
         underline_q(q)
     add_ai(questions)
+    add_local(questions, {c["code"] for c in concepts_list(wb)})
     recite = add_recite(questions)
 
     # 闖關設定：只有特別設定（例如舊綱題不開放）的單元會有列；其餘依題庫自動產生

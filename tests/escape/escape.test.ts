@@ -237,6 +237,18 @@ describe('府城科學趣關卡王', () => {
       levels: [{ id: 'static-quiz', units: ['0401'], n: 1 }, { id: 'elec-circuit' }] } });
     expect((await t.ok(S2, 'join', { code: '1222-901', team: 'B' })).levels).toHaveLength(2);
   });
+
+  it('情境題放進共用題庫（可自動組卷）後：一般題目關抽不到，關卡王用題庫的版本', async () => {
+    const t = await setup();
+    await t.db.insert('questions', [{ id: 'TN-01', unit: '0401', stage: 'L1', form: 'single', concept: '0401-C01', stem: '題庫版接地手環', auto_paper: true, status: 'PUBLISHED',
+      options: ['甲', '乙', '丙', '丁'].map(text => ({ text, images: [], misconception: '' })), answer: 'B' }]);
+    expect((await t.ok(TEACHER, 'catalog')).units.find((u: any) => u.code === '0401').counts).toEqual({ L1: 1 });
+    await t.ok(TEACHER, 'saveSession', { session: { code: '1224-901', title: '府城', cls: '901', settings: { minutes: 30 }, levels: [{ id: 'static-quiz', units: ['0401'], stages: ['L1'], n: 1 }] } });
+    const { team } = await t.ok(S1, 'join', { code: '1224-901', team: 'A' });
+    const { q } = await answerCurrent(t, S1, team.id, true);
+    expect(q.qid).toBe('0401-001');
+    expect(await t.ok(S1, 'question', { teamId: team.id })).toMatchObject({ qid: 'TN-01', stem: '題庫版接地手環' });
+  });
 });
 
 describe('實體關（密碼比對）', () => {
