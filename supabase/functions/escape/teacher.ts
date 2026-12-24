@@ -2,7 +2,7 @@
 import type { Row } from '../_shared/db.ts';
 import { LETTERS } from '../_shared/core/index.ts';
 import { type Me, type Req, fail, requireTeacher } from './context.ts';
-import { CATALOG, type SessionLevel, catalogById, escapeOK, levelPool, normCode, resolveLevel } from './levels.ts';
+import { CATALOG, TOURS, type SessionLevel, catalogById, escapeOK, levelPool, normCode, resolveLevel, tourOf } from './levels.ts';
 import { DEFAULT_SETTINGS, normSettings, sessionLevels } from './play.ts';
 
 /** 關卡庫＋各單元可用題數（L1～L5），給老師設定場次用 */
@@ -20,7 +20,7 @@ export async function catalog(req: Req, me: Me) {
       scope: L.concepts.map(c => bank.concepts[c] || c).join('、'),
     } : L)),
     units: bank.units.filter(u => count[u.code]).map(u => ({ code: u.code, name: u.display_name || u.name, counts: count[u.code] })),
-    classes, defaults: DEFAULT_SETTINGS,
+    classes, defaults: DEFAULT_SETTINGS, tours: TOURS,
   };
 }
 
@@ -62,6 +62,12 @@ export async function saveSession(req: Req, me: Me, a: Row) {
   const code = String(x.code || '').trim();
   if (!/^[\w-]{2,20}$/.test(code)) fail('場次代碼要 2～20 個英數字或「-」');
   const levels = cleanLevels(x.levels);
+  // 一個場次只用一篇：兩篇的地圖不同，不能混在一起
+  const settings = normSettings(x.settings);
+  for (const l of levels) {
+    const L = catalogById[l.id];
+    if (tourOf(L) !== settings.tour) fail('「' + L.title + '」不是' + TOURS.find(t => t.id === settings.tour)!.name + '的關卡');
+  }
   // 題目關要抽得到題目
   const bank = await req.bank();
   for (const l of levels) {
@@ -75,7 +81,7 @@ export async function saveSession(req: Req, me: Me, a: Row) {
   }
   const row = {
     org_id: req.orgId, code, title: String(x.title || '').trim().slice(0, 60), cls: String(x.cls || '').trim(),
-    settings: normSettings(x.settings), levels, updated_at: req.iso,
+    settings, levels, updated_at: req.iso,
   };
   const [dup] = await req.db.select('escape_sessions', { org_id: req.orgId, code });
   if (x.id) {

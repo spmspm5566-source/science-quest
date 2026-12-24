@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { S1, S2, S3, TEACHER, UNBOUND, setup } from './harness.ts';
 import { CATALOG, inputSpec, levelPool, normCode } from '../../supabase/functions/escape/levels.ts';
+import { KINGS, LOCAL_QUESTIONS } from '../../supabase/functions/escape/local.ts';
 import { rowToQuestion } from '../../supabase/functions/api/context.ts';
 
 vi.setConfig({ testTimeout: 30_000 });   // 每個案例都重建 PGlite
@@ -300,6 +301,59 @@ describe('安平港浮力與壓力關', () => {
       expect([...row.questions['buoyancy-quiz']].sort()).toEqual(['8-1203-P1', '8-1204-B1']);
       expect(row.questions[king]).toEqual([qid]);
     }
+  });
+});
+
+describe('世界篇', () => {
+  const WORLD = CATALOG.filter(L => L.tour === 'world');
+  const mk = (id: string, unit: string, concept: string) => ({ id, unit, stage: 'L1', form: 'single', concept, stem: id, status: 'PUBLISHED',
+    options: ['甲', '乙', '丙', '丁'].map(text => ({ text, images: [], misconception: '' })), answer: 'A' });
+  const base = { title: '世界', cls: '901', code: '1225-901' };
+
+  it('七站都有地點、題目範圍和自己的關卡王；關卡王題目完整', () => {
+    expect(WORLD).toHaveLength(7);
+    const qids = WORLD.map(L => KINGS[L.loc!].qid);
+    expect(new Set(qids).size).toBe(7);
+    qids.forEach(id => {
+      const q = LOCAL_QUESTIONS.find(x => x.id === id)!;
+      expect(q.options).toHaveLength(4);
+      expect('ABCD').toContain(q.answer);
+      expect(q.explanation && q.concept.startsWith(q.unit)).toBeTruthy();
+    });
+  });
+
+  it('舊場次沒設定就是台南篇；兩篇的關卡不能混用', async () => {
+    const t = await setup();
+    await newSession(t);
+    expect((await t.ok(TEACHER, 'listSessions'))[0].settings.tour).toBe('tainan');
+    const c = await t.ok(TEACHER, 'catalog');
+    expect(c.tours.map((x: any) => x.id)).toEqual(['tainan', 'world']);
+    expect(await t.err(TEACHER, 'saveSession', { session: { ...base, levels: [{ id: 'paris-quiz' }] } })).toContain('不是台南篇');
+    expect(await t.err(TEACHER, 'saveSession', { session: { ...base, settings: { tour: 'world' }, levels: [{ id: 'elec-circuit' }] } })).toContain('不是世界篇');
+  });
+
+  it('抽限定觀念的題目、站尾接當地關卡王、玩到破關', async () => {
+    const t = await setup();
+    await t.db.insert('units', [{ code: '8-0504', name: '5-4熱對物質的影響', ord: 3 }, { code: '0702', name: '7-2轉動的地球', ord: 4 }]);
+    await t.db.insert('concepts', [{ code: '8-0504-C01', unit: '8-0504', name: '熱脹冷縮' }, { code: '0702-C03', unit: '0702', name: '晝夜長短' }]);
+    await t.db.insert('questions', [mk('P1', '8-0504', '8-0504-C01'), mk('P2', '8-0504', '8-0504-C02'), mk('N1', '0702', '0702-C03'), mk('N2', '0702', '0702-C01')]);
+    const id = await t.ok(TEACHER, 'saveSession', { session: { ...base, settings: { minutes: 30, tour: 'world' }, levels: [{ id: 'paris-quiz', n: 1 }, { id: 'nordkapp-quiz', n: 1 }] } });
+    const d = await t.ok(S1, 'join', { code: base.code, team: 'A' });
+    expect(d.session.settings.tour).toBe('world');
+    expect(d.levels.map((L: any) => [L.id, L.loc])).toEqual([['paris-quiz', 'paris'], ['king-paris-0', 'paris'], ['nordkapp-quiz', 'nordkapp'], ['king-nordkapp-1', 'nordkapp']]);
+    const teamId = d.team.id, [row] = await t.db.select('escape_teams', { id: teamId });
+    expect(Object.values(row.questions).flat()).toEqual(expect.arrayContaining(['P1', 'WD-01', 'N1', 'WD-04']));
+    let last: any;
+    for (const [qid, right] of [['P1', 'A'], ['WD-01', 'B'], ['N1', 'A'], ['WD-04', 'C']]) {
+      const q = await t.ok(S1, 'question', { teamId });
+      expect(q.qid).toBe(qid);
+      last = await t.ok(S1, 'answer', { teamId, qid, answer: row.perms[qid].indexOf('ABCD'.indexOf(right)) });
+      expect(last.correct).toBe(true);
+    }
+    expect(last.status).toBe('finish');
+    const p = await t.ok(TEACHER, 'progress', { id });
+    expect(p.session.settings.tour).toBe('world');
+    expect(p.levels.map((L: any) => L.loc)).toEqual(['paris', 'paris', 'nordkapp', 'nordkapp']);
   });
 });
 

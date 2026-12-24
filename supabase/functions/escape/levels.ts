@@ -6,6 +6,11 @@ import type { Question } from '../_shared/core/index.ts';
 import { LETTERS, autoOK, numberKey, optionCount, optionPerm, shuffle } from '../_shared/core/index.ts';
 import { KINGS, LEVEL_KINGS } from './local.ts';
 
+/** 篇：台南篇（沒寫＝台南）、世界篇；一個場次只用一篇的關卡 */
+export type Tour = 'tainan' | 'world';
+export const TOURS: { id: Tour; name: string }[] = [{ id: 'tainan', name: '台南篇' }, { id: 'world', name: '世界篇' }];
+export const tourOf = (L: Pick<LevelDef, 'tour'>): Tour => L.tour ?? 'tainan';
+
 export type LevelType = 'quiz' | 'circuit' | 'optics' | 'physical';
 /** 判定在平板上的關卡（伺服器只記錄任務順序、計分、給碎片） */
 export const isSimLevel = (t: LevelType) => t === 'circuit' || t === 'optics';
@@ -13,6 +18,7 @@ export interface CircuitTask { id: string; tag: string }
 export interface LevelDef {
   id: string;
   type: LevelType;
+  tour?: Tour;               // 哪一篇（沒寫＝台南篇）
   chapter: string;
   region: number;            // 城市區域 0～5（城市架構.md）
   title: string;
@@ -107,6 +113,42 @@ export const CATALOG: LevelDef[] = [
     id: 'custom-physical', type: 'physical', chapter: '奇美博物館', region: 0, loc: 'chimei', title: '博物館的神祕寶箱',
     npc: '我是博物館的導覽員。館裡送來一個上鎖的寶箱，線索就藏在教室裡，找到密碼輸入平板！',
     fragment: '9', steps: '依老師的說明找到道具，解出密碼。', format: '', hint: '',
+  },
+  // ---------- 世界篇（2026-12-25 使用者審過 環球科學巡禮_世界篇_審稿.md）：都從現有題庫抽題，不用補題 ----------
+  {
+    id: 'paris-quiz', type: 'quiz', tour: 'world', chapter: '巴黎艾菲爾鐵塔', region: 0, loc: 'paris', title: '會長高的鐵塔',
+    npc: '我是鐵塔維修員蘇菲。這座鐵塔有個祕密：它的高度會跟著天氣改變！先弄懂冷和熱對物體的影響，我就帶你們上塔頂看巴黎。',
+    fragment: '', units: ['8-0504'], concepts: ['8-0504-C01'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
+    id: 'fundy-quiz', type: 'quiz', tour: 'world', chapter: '加拿大芬迪灣', region: 0, loc: 'fundy', title: '走在海底的六小時',
+    npc: '我是海岸嚮導諾亞。芬迪灣的潮差最大約 16 公尺，差不多五層樓高！退潮時可以走在海底，漲潮時同一個地方要划船。想平安回來，就要先看懂潮汐。',
+    fragment: '', units: ['0703'], concepts: ['0703-C05'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
+    id: 'deadsea-quiz', type: 'quiz', tour: 'world', chapter: '死海', region: 0, loc: 'deadsea', title: '沉不下去的湖',
+    npc: '我是救生員莉娜。死海的湖面比海平面低四百多公尺，水比一般海水鹹非常多，人躺在水上就能浮著看書！為什麼會這樣？先通過浮力考驗。',
+    fragment: '', units: ['8-1204'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
+    id: 'nordkapp-quiz', type: 'quiz', tour: 'world', chapter: '挪威北角', region: 0, loc: 'nordkapp', title: '不下山的太陽',
+    npc: '我是燈塔民宿的老闆歐拉。這裡是北緯 71 度，每年大約 5 月中到 7 月底，半夜也看得到太陽！到了冬天，又有兩個月左右看不到日出。你們能解釋為什麼嗎？',
+    fragment: '', units: ['0702'], concepts: ['0702-C03'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
+    id: 'philly-quiz', type: 'quiz', tour: 'world', chapter: '美國費城', region: 0, loc: 'philly', title: '風箏與雷電',
+    npc: '我是科學館導覽員葛蕾絲。1752 年，富蘭克林在這座城市用風箏研究雷電。據說風箏其實沒有被閃電打中，不然他很可能會沒命！雷雨天千萬不要模仿。先用安全的方法挑戰靜電題吧。',
+    fragment: '', units: ['0401'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
+    id: 'manchester-quiz', type: 'quiz', tour: 'world', chapter: '英國曼徹斯特', region: 0, loc: 'manchester', title: '打不穿的金箔',
+    npc: '我是大學實驗室的助理艾瑪。一百多年前，拉塞福的團隊在曼徹斯特用很小的粒子撞擊金箔，結果出乎大家意料，改變了人類對原子的看法。先看看你們對原子認識多少！',
+    fragment: '', units: ['8-0603'], concepts: ['8-0603-C01', '8-0603-C02'], stages: ['L1', 'L2', 'L3'], n: 5,
+  },
+  {
+    id: 'maunakea-quiz', type: 'quiz', tour: 'world', chapter: '夏威夷毛納基山', region: 0, loc: 'maunakea', title: '看見過去的星光',
+    npc: '我是天文台的觀測員凱。毛納基山頂海拔約 4200 公尺，空氣乾燥又穩定，雲常常在我們腳下，是世界上看星星最好的地方之一。今晚的望遠鏡，留給懂宇宙的人！',
+    fragment: '', units: ['0701'], concepts: ['0701-C01'], stages: ['L1', 'L2', 'L3'], n: 5,
   },
 ];
 export const catalogById: Record<string, LevelDef> = Object.fromEntries(CATALOG.map(l => [l.id, l]));
