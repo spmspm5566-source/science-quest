@@ -2,6 +2,7 @@
 import type { Attempt, Detail, Question, Stage, Template } from './types.ts';
 import { autoOK } from './options.ts';
 import { pool } from './bank.ts';
+import { Similar } from './similar.ts';
 import { genFromTemplate } from './templates.ts';
 import { pick, shuffle, unique } from './util.ts';
 import type { WrongItem } from './wrong.ts';
@@ -43,8 +44,11 @@ export class Picker {
   old = 0;
   /** 找題組前面題目用的題目表（各次 balanced 的候選題都會加進來） */
   private known: Record<string, Question> = {};
+  private sim = new Similar();
   constructor(pool: Question[] = []) { this.learn(pool); }
-  private learn(qs: Question[]) { qs.forEach(q => { this.known[q.id] = q; }); }
+  private learn(qs: Question[]) { qs.forEach(q => { this.known[q.id] = q; }); this.sim.learn(qs); }
+  /** 卷裡已經有同類題（考法相同，只是數字、情境不同） */
+  hasSimilar(q: Question): boolean { return this.chosen.some(id => this.known[id] && this.sim.same(q, this.known[id])); }
   can(q: Question | undefined): boolean {
     return !!q && !this.chosen.includes(q.id) && !(q.dupGroup && this.usedDup[q.dupGroup])
       && !(isOld(q) && this.old >= OLD_MAX);
@@ -71,9 +75,16 @@ export class Picker {
     this.take(q);
     return true;
   }
-  /** 依觀念輪流抽題，直到總數 n；大單元複習的引用題先依原單元（節）輪流，各節平均 */
-  balanced(candidates: Question[], n: number) {
+  /**
+   * 依觀念輪流抽題，直到總數 n；大單元複習的引用題先依原單元（節）輪流，各節平均。
+   * 同類題一份卷只出一題（老師 2026-12-27）；真的湊不滿 n 題才放寬。strict＝不放寬，寧可少抽（後面還有別的題目可補）
+   */
+  balanced(candidates: Question[], n: number, strict = false) {
     this.learn(candidates);
+    this.draw(candidates, n, true);
+    if (!strict && this.chosen.length < n) this.draw(candidates, n, false);
+  }
+  private draw(candidates: Question[], n: number, avoid: boolean) {
     const byConcept: Record<string, Question[]> = {};
     shuffle(candidates).forEach(q => { (byConcept[(q.origUnit || '') + '|' + q.concept] ||= []).push(q); });
     const keys = interleave(shuffle(Object.keys(byConcept)));
@@ -84,6 +95,7 @@ export class Picker {
         if (this.chosen.length >= n) break;
         while (byConcept[k].length) {
           const q = byConcept[k].shift()!;
+          if (avoid && this.hasSimilar(q)) continue;
           if (this.takeWith(q, n)) { progress = true; break; }
         }
       }
@@ -152,9 +164,11 @@ export function retakePaper(bank: Question[], unit: string, stage: Stage, n: num
   const wrongConcepts = unique(wrong.map(id => inPool[id].concept));
   const unseen = pl.filter(q => !seen.includes(q.id));
   const extra = sameConceptExtra(p.chosen.length, wrongConcepts.length, n);
-  p.balanced(unseen.filter(q => wrongConcepts.includes(q.concept)), Math.min(n, p.chosen.length + wrongConcepts.length * extra));
+  p.balanced(unseen.filter(q => wrongConcepts.includes(q.concept)), Math.min(n, p.chosen.length + wrongConcepts.length * extra), true);
+  // 先不放寬同類題：新題 → 做過的題目；還是湊不滿才放寬（一樣新題優先）
+  p.balanced(unseen, n, true);
+  p.balanced(pl.filter(q => seen.includes(q.id) && !wrong.includes(q.id)), n, true);
   p.balanced(unseen, n);
-  p.balanced(pl.filter(q => seen.includes(q.id) && !wrong.includes(q.id)), n);
   p.balanced(pl, n);
   return p.chosen;
 }
