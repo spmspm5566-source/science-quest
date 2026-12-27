@@ -2,7 +2,7 @@
 // 算對＝這題改成答對、這次作答重新計分；如果因此及格、而且這次是這一關最新的正式作答，過關狀態跟著更新。
 // 老師可以選「同樣答案的其他作答也一併算對」（答案本身有誤、或某種寫法應該接受時）。
 import type { Row } from '../_shared/db.ts';
-import { type Kind, type Stage, type Status, clozeStem, isPractice, nextStatus } from '../_shared/core/index.ts';
+import { type Kind, type Stage, type Status, clozePlain, clozeStem, isPractice, nextStatus } from '../_shared/core/index.ts';
 import { type Req, SCENE, fail } from './context.ts';
 import { type Me, requireStudent } from './student.ts';
 import { requireTeacher } from './teacher.ts';
@@ -72,7 +72,7 @@ export async function teacherDisputes(req: Req, me: Me, a: Row) {
         id: r.id, at: r.at, who: `${r.cls}-${r.seat} ${r.name}`, unitName: req.unitName(String(r.unit)), stage: r.stage, qid: r.question_id,
         stem: r.stem, given: r.given, rightAnswer: r.right_answer, reason: r.reason, status: r.status, statusLabel: STATUS_LABEL[r.status as string],
         reply: r.reply, decidedBy: r.decided_by, decidedAt: r.decided_at, regraded: r.regraded, sameCount: same[r.id as string] || 0,
-        explanation: q?.explanation || '',
+        explanation: clozePlain(q?.explanation || ''),
       };
     }),
   };
@@ -121,14 +121,15 @@ export async function regrade(req: Req, attemptId: string, qid: string): Promise
   const score = total ? Math.round(correct / total * 100) : 0;
   const passed = kind === 'review' ? !!att.passed : score >= req.passScore(unit, stage);
   const patch: Row = { correct, score, passed };
-  if (passed && !att.passed && !isPractice(kind) && kind !== 'review') {
+  const low = score < req.coopBelow, wasLow = Number(att.score) < req.coopBelow;   // 改分後不再低於共學門檻，也要重算狀態
+  if (!att.passed && (passed || (wasLow && !low)) && !isPractice(kind) && kind !== 'review') {
     const key = String(att.student_key);
-    const mine = (await req.db.select('quest_attempts', { org_id: req.orgId, student_key: key, unit, stage }, { columns: 'id,kind,at' }))
+    const mine = (await req.db.select('quest_attempts', { org_id: req.orgId, student_key: key, unit, stage }, { columns: 'id,kind,at,passed' }))
       .filter(x => !isPractice(x.kind as Kind)).sort((x, y) => String(x.at).localeCompare(String(y.at)));
     await req.progressOf([key]);
     const current = req.statusMap(key, unit)[stage as Stage];
     if (mine.at(-1)?.id === attemptId && current === att.status_after) {
-      const next = nextStatus({ kind, passed: true, mode: att.mode, priorFails: 0, eighth: att.scene === SCENE.EIGHTH, current, stage }) as Status;
+      const next = nextStatus({ kind, passed, mode: att.mode, priorFails: mine.filter(x => x.id !== attemptId && !x.passed).length, low, eighth: att.scene === SCENE.EIGHTH, current, stage }) as Status;
       if (next && next !== current) { await req.setStatus(key, unit, stage, next); patch.status_after = next; }
     }
   }

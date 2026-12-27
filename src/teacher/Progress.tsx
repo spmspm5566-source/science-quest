@@ -43,7 +43,7 @@ export function Progress() {
   const d = r.data;
   const coop = async (p: any) => {
     if (!(await ask(<>確認 {p.group} 已完成「{stageName(p.stage)}」共學？<br />會解鎖：{p.names.join('、')}</>, '確認共學'))) return;
-    try { const x = await call('teacherCoop', { gk: p.gk, unit: d.unit, stage: p.stage }); toast('已解鎖 ' + x.names.join('、')); r.reload(); } catch (e) { toast(errMsg(e)); }
+    try { const x = await call('teacherCoop', { gk: p.gk, unit: d.unit, stage: p.stage, view: d.view }); toast('已解鎖 ' + x.names.join('、')); r.reload(); } catch (e) { toast(errMsg(e)); }
   };
   return <>
     <Card>
@@ -51,8 +51,8 @@ export function Progress() {
       {d.pendingBind > 0 && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-amber-900">有 {d.pendingBind} 位學生的第一次登入等你確認（到「本節課」分頁）。</p>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         {d.stageSummary.map((s: any) => (
-          <Kpi key={s.stage} label={<>{stageName(s.stage)}<br />過關 {s.passed}/{s.students}{s.waitingCoop ? `・待共學 ${s.waitingCoop}` : ''}<br />平均 {s.avg ?? '—'}・首次 {s.firstAvg ?? '—'}</>}
-            value={s.students ? Math.round(s.passed / s.students * 100) + '%' : '—'} />
+          <Kpi key={s.stage} label={s.practiceOnly ? <>{stageName(s.stage)}<br />題目較少，只練習、不記分<br />已練習 {s.attempts} 次</> : <>{stageName(s.stage)}<br />過關 {s.passed}/{s.students}{s.waitingCoop ? `・待共學 ${s.waitingCoop}` : ''}<br />平均 {s.avg ?? '—'}・首次 {s.firstAvg ?? '—'}</>}
+            value={s.practiceOnly ? '練習' : s.students ? Math.round(s.passed / s.students * 100) + '%' : '—'} />
         ))}
       </div>
     </Card>
@@ -64,7 +64,7 @@ export function Progress() {
         {d.pendingCoop.map((p: any) => (
           <div key={p.gk + p.stage} className="my-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <span className="flex-1"><b>{p.group}・{stageName(p.stage)}</b>：{p.names.join('、')}
-              <span className="block text-sm text-muted">{p.confirmers.length ? '可由 ' + p.confirmers.join('、') + ' 確認' : '組內沒有能確認的人，請老師確認'}</span></span>
+              <span className="block text-sm text-muted">{p.confirmers.length ? '可由 ' + p.confirmers.join('、') + ' 確認' : p.gk.startsWith('student|') ? '沒有分組，請老師確認看懂錯題後再按' : '組內沒有能確認的人，請老師確認'}</span></span>
             <Btn small kind="warn" onClick={() => coop(p)}>老師確認共學</Btn>
           </div>
         ))}

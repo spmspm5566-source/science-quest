@@ -2,7 +2,7 @@
 import type { Db, Row } from '../_shared/db.ts';
 import {
   type BankConfig, type Question, type ReviewUnit, type Stage, type Status, type Template, type Scene, type UnitKind,
-  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, prepareBank, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
+  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, prepareBank, paperCapacity, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
 } from '../_shared/core/index.ts';
 
 export class UserError extends Error {}
@@ -10,8 +10,8 @@ export const fail = (msg: string): never => { throw new UserError(msg); };
 
 // ---------- 設定 ----------
 export const DEFAULT_CONFIG: Record<string, string> = {
-  '每卷題數': '10', '預設及格分數': '80', '錯題上限比例': '0.7', '共學確認角色': '組長,準組長', '共學代理角色': '助教', '目前分組期間': '1',
-  '本節課有效時數': '3', '組別上限': '10', '上課日': '一二三四五', '在校時段': '08:00-17:00', '實驗關': '是', '實驗關最少題數': '5',
+  '每卷題數': '10', '預設及格分數': '80', '基礎概念及格分數': '90', '低於幾分要共學': '60', '錯題上限比例': '0.7', '共學確認角色': '組長,準組長', '共學代理角色': '助教', '目前分組期間': '1',
+  '本節課有效時數': '3', '組別上限': '10', '上課日': '一二三四五', '在校時段': '08:00-17:00', '實驗關': '否', '實驗關最少題數': '5', '高層次最少題數': '10',
   '段考日期': '', '詞庫填空': '是', '複習考日期': '', '段考加權期': '14,2', '複習考加權期': '14,7', '暑期輔導期間': '07-01~08-31',
   '第八節可跳過待共學': '是', '平時成績保底': '70,76,82,88,92', '平時成績級距': '5,5,5,3,8', '表現權重': '1.5,2.5,3,3,3',
   '複習成績保底': '70,80,90', '複習成績級距': '9,9,10', '複習表現權重': '2,3,3',
@@ -87,7 +87,7 @@ export const guestOK = (q: Question) => GUEST_SOURCES.includes(q.sourceType)
 
 export async function bankFor(db: Db, cfg: Cfg, now: number, guest = false) {
   if (!bankCache || now - bankCache.at > BANK_TTL) bankCache = { at: now, data: await loadBankData(db), prepared: {} };
-  const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] !== '否', expMin: num(cfg, '實驗關最少題數') };
+  const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] === '是', expMin: num(cfg, '實驗關最少題數') };
   const key = JSON.stringify(bc) + (guest ? '|guest' : '');
   if (!bankCache.prepared[key]) {
     // 2026-12-16 老師決定：校外測試只開放給認識的老師、不對學生公開，題庫全部開放（含出版社題庫）；guestOK 留著備用
@@ -206,6 +206,15 @@ export class Req {
     const list: readonly Stage[] = this.isReview(unit) ? REVIEW_STAGES : LESSON_STAGES;
     return (this.memo['all:' + unit] ||= list.filter(s => pool(this.bank.bank, unit, s).length));
   }
+  /** 高層次（L5）一份卷出不到「高層次最少題數」（預設 10 題）→ 只練習、不記分、不影響過關（老師 2026-12-26） */
+  practiceOnly(unit: string, stage: string): boolean {
+    if (stage !== 'L5' || this.isReview(unit)) return false;
+    return (this.memo['po:' + unit] ??= paperCapacity(pool(this.bank.bank, unit, 'L5')) < num(this.cfg, '高層次最少題數'));
+  }
+  /** 單元有沒有會記分的高層次。還沒開放的也算有，免得開放後平時成績往下掉（老師 2026-12-27） */
+  hasScoredTop(unit: string): boolean { return this.allStagesOf(unit).includes('L5') && !this.practiceOnly(unit, 'L5'); }
+  /** 要過關、會記分的關卡（不含只練習的高層次） */
+  scoredStages(unit: string): Stage[] { return this.stagesOf(unit).filter(s => !this.practiceOnly(unit, s)); }
   unitKind(unit: string): UnitKind { return this.bank.units.find(u => u.code === unit)?.kind || 'lesson'; }
   isReview(unit: string) { return this.unitKind(unit) === 'review'; }
   reviewMembers(unit: string) { return this.bank.reviews.find(r => r.code === unit)?.members || []; }
@@ -222,7 +231,9 @@ export class Req {
     const j = i >= 0 ? i : pts.findIndex(p => !p.concepts?.length && (origUnit ? p.members.includes(origUnit) : concepts.some(c => p.members.some(m => c.startsWith(m + '-')))));
     return j >= 0 ? `重點${j + 1} ${pts[j].name}` : '';
   }
-  passScore(unit: string, stage: string) { return this.stageRow(unit, stage as Stage)?.pass_score || num(this.cfg, '預設及格分數'); }
+  passScore(unit: string, stage: string) { return this.stageRow(unit, stage as Stage)?.pass_score || num(this.cfg, stage === 'L1' ? '基礎概念及格分數' : '預設及格分數'); }
+  /** 正式作答低於這個分數（多半是亂猜）→ 第一次就要共學、經組長或老師確認才能再作答（老師 2026-12-25） */
+  get coopBelow() { return num(this.cfg, '低於幾分要共學'); }
   perPaper(unit: string, stage: Stage) { return this.stageRow(unit, stage)?.per_paper || num(this.cfg, '每卷題數'); }
   unitGrade(unit: string) { return this.bank.units.find(u => u.code === unit)?.grade || 0; }
   unitName(unit: string) {

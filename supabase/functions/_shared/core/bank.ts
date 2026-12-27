@@ -6,10 +6,10 @@ import { shuffle, unique } from './util.ts';
 
 export interface BankConfig {
   wordBank: boolean;   // 設定「詞庫填空」
-  expStage: boolean;   // 設定「實驗關」
+  expStage: boolean;   // 設定「實驗關」：是＝實驗題集中成 L4 一關；否＝留在題目原本的關卡（2026-12-25 老師決定分散，預設否）
   expMin: number;      // 設定「實驗關最少題數」
 }
-export const DEFAULT_BANK_CONFIG: BankConfig = { wordBank: true, expStage: true, expMin: 5 };
+export const DEFAULT_BANK_CONFIG: BankConfig = { wordBank: true, expStage: false, expMin: 5 };
 
 export const WB_RE = /（\s*）|\(\s*\)|＿{2,}|_{2,}/g;
 export const WB_PAIRS = [['串', '並'], ['正', '負'], ['相同', '相反'], ['導體', '絕緣體'], ['通', '斷'], ['吸熱', '放熱'], ['升高', '降低'], ['增加', '減少'],
@@ -30,7 +30,7 @@ export function wordParts(q: Question): string[] | null {
 /** 實驗題（大單元複習的題目不移關卡） */
 const isExpQ = (q: Question) => !isReviewStage(q.stage) && q.types.some(t => /實驗/.test(t));
 
-/** 載入題庫後呼叫一次：詞庫題轉換＋實驗題移到 L4。回傳新陣列，不改原資料。 */
+/** 載入題庫後呼叫一次：詞庫題轉換；設定「實驗關」是「是」才把實驗題移到 L4。回傳新陣列，不改原資料。 */
 export function prepareBank(rows: Question[], cfg: BankConfig = DEFAULT_BANK_CONFIG): Question[] {
   const out = rows.map(q => ({ ...q, stage0: q.stage0 ?? q.stage }));
   if (cfg.wordBank) out.forEach(q => {
@@ -94,12 +94,13 @@ export function wordChips(q: Question, bank: Question[]): string[] {
   const add = (x: unknown) => { const s = String(x ?? '').trim(); if (s && !has[key(s)]) { has[key(s)] = true; cand.push(s); } };
   q.options.forEach(o => add(o.text));
   const fixed = cand.length;
-  (q.stem.match(/[（(]填[^（）()]+[）)]/g) || []).forEach(h => h.replace(/^[（(]填|[）)]$/g, '').split(/或|、|，|,|\//).forEach(add));
+  (q.stem.replace(/<\/?u>/g, '').match(/[（(]皆?填[^（）()]+[）)]/g) || []).forEach(h => h.replace(/^[（(]皆?填|[）)]$/g, '').split(/或|、|，|,|\//).forEach(add));
   ans.forEach(a => WB_PAIRS.forEach(g => { if (g.includes(a)) g.forEach(add); }));
   const others = bank.filter(x => x.id !== q.id && x.wordAnswers && x.unit === q.unit);
   const near = (a: string) => shuffle(others.filter(x => x.concept === q.concept)).concat(shuffle(others.filter(x => x.concept !== q.concept)))
     .flatMap(x => x.wordAnswers!).filter(w => Math.abs(w.length - a.length) <= 2);
-  const need = Math.max(2, Math.min(4, ans.length), Math.min(4, fixed));
+  // 有指定干擾詞就只用指定的（老師 2026-12-11：干擾詞要合理，不要自動補詞）
+  const need = fixed ? Math.min(4, fixed) : Math.max(2, Math.min(4, ans.length));
   ans.forEach(a => near(a).forEach(w => { if (cand.length < need + 6) add(w); }));
   if (cand.length < need) {
     const len = ans.reduce((n, a) => n + a.length, 0) / (ans.length || 1);

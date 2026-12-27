@@ -3,7 +3,7 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import { myDisputes } from './disputes.ts';
 import {
   type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
-  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
+  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozePlain, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
   optionPerm, orderPaper, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
 } from '../_shared/core/index.ts';
 import {
@@ -51,6 +51,11 @@ export function countedOf(req: Req, h: History, unit: string, stage: string) {
   const all = h.of(unit, stage).filter(a => !isPractice(a.kind));
   const xs = all.filter(a => GRADE_SCENES.includes(a.scene));
   return gradeOf(stage)(xs.length ? xs : all.filter(a => a.scene === SCENE.ELITE), req.passScore(unit, stage));
+}
+/** 待共學是因為最近一次正式作答低於共學門檻：第八節也不能跳過，要等組長或老師確認（老師 2026-12-25） */
+export function lowLocked(req: Req, h: History, unit: string, stage: string) {
+  const last = h.of(unit, stage).filter(a => !isPractice(a.kind)).at(-1);
+  return !!last && !last.passed && last.score < req.coopBelow;
 }
 /** L0 背誦用自己的採計規則（補考及格最高 70），其他關用 stageGrade */
 export const gradeOf = (stage: string) => (stage === RECITE ? reciteGrade : stageGrade);
@@ -109,7 +114,7 @@ function choiceView(q: Question, raw: unknown, perm: number[]) {
   };
 }
 async function revealInfo(req: Req, q: Question, perm: number[]) {
-  return { answer: answerText(q, perm), detail: remapLetters(q.explanation, q, perm) || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q), from: fromOf(req, q) };
+  return { answer: answerText(q, perm), detail: remapLetters(clozePlain(q.explanation), q, perm) || '（這題沒有詳解）', concept: req.conceptName(q.concept), figs: await qFigs(req, q), from: fromOf(req, q) };
 }
 async function hintInfo(req: Req, q: Question) {
   return { hint: true, concept: req.conceptName(q.concept), figs: await conceptFigs(req, q.concept), from: fromOf(req, q) };
@@ -147,10 +152,10 @@ async function paperView(req: Req, act: Active, stu: Stu | null, h?: History) {
   const cloze = act.stage === RECITE ? clozeGroups(act.question_ids, bank, pool(req.bank.bank, act.unit, RECITE), perms) : undefined;
   return {
     attemptId: act.id, unit: act.unit, unitName: act.unit === REVIEW_UNIT ? REVIEW_UNIT : req.unitName(act.unit), stage: act.stage,
-    attemptNo: act.attempt_no, kind: act.kind as Kind, practice, canReveal: show, canHint: canHintOf(act), revealed, cloze,
+    attemptNo: act.attempt_no, kind: act.kind as Kind, practice, practiceOnly: act.kind === 'prep' && req.practiceOnly(act.unit, act.stage), canReveal: show, canHint: canHintOf(act), revealed, cloze,
     eighth: stu?.scene === SCENE.EIGHTH,
     failsBefore: practice || !h ? 0 : h.of(act.unit, act.stage).filter(a => !isPractice(a.kind) && !a.passed).length,
-    items, images: await req.ctx.images(imgNames), passScore: req.passScore(act.unit, act.stage),
+    items, images: await req.ctx.images(imgNames), passScore: req.passScore(act.unit, act.stage), coopBelow: req.coopBelow,
   };
 }
 
@@ -197,7 +202,7 @@ export async function init(req: Req, me: Me, real: string) {
   }
   if (!s) return out;
   if (!me.impersonating) await markSeen(req, s);
-  out.roles = ROLES; out.groupMax = num(req.cfg, '組別上限'); out.period = req.period; out.eighthSkip = req.eighthSkip(s);
+  out.roles = ROLES; out.groupMax = num(req.cfg, '組別上限'); out.period = req.period; out.eighthSkip = req.eighthSkip(s); out.coopBelow = req.coopBelow;
   if (s.needGroup) return out;
 
   await req.loadHomeAndPrep();
@@ -223,8 +228,8 @@ export async function init(req: Req, me: Me, real: string) {
           activeKind: act ? act.kind : '', inProgress: !!act,
           best: mine.length ? Math.max(...mine.map(a => a.score)) : null, avg: avg(mine.map(a => a.score)),
           counted: countedOf(req, h, u, st),
-          coopBy: sm[st] === ST.COOP ? coopers(u, st) : [],
-          homeBlocked: !!req.homeBlock(s, u, st), prep: st !== RECITE && req.prepOn(s, u, st),
+          coopBy: sm[st] === ST.COOP ? coopers(u, st) : [], coopLow: sm[st] === ST.COOP && lowLocked(req, h, u, st),
+          homeBlocked: !!req.homeBlock(s, u, st), prep: st !== RECITE && req.prepOn(s, u, st), practiceOnly: req.practiceOnly(u, st),
         };
       }),
     };
@@ -237,7 +242,7 @@ export async function init(req: Req, me: Me, real: string) {
   out.coopTodo = [];
   if (canCoop) units.forEach(u => {
     const mine = req.statusMap(s.key, u);
-    req.stagesOf(u).forEach(st => {
+    req.scoredStages(u).forEach(st => {
       if (mine[st] !== ST.PASS) return;
       const n = mates.filter(m => req.statusMap(m.key, u)[st] === ST.COOP).length;
       if (n) out.coopTodo.push({ unit: u, name: req.unitName(u), stage: st, n });
@@ -344,19 +349,21 @@ export async function start(req: Req, me: Me, a: Row) {
   const n = req.perPaper(unit, stage);
   const mine = h.of(unit, stage);
   if (stage === RECITE) return startRecite(req, s, unit, n, h);
-  if (req.prepOn(s, unit, stage)) {
-    // 練習中：不用共同卷的題目（保留給正式挑戰），不看關卡是否解鎖
-    const keep = await commonIds(req, unit, stage, n, '系統（練習期）');
+  await req.progressOf([s.key]);
+  const status = req.statusMap(s.key, unit)[stage]!;
+  // 高層次題目太少：只練習、不記分；要先過前面的關卡（以前已經過關的照舊重複練習）
+  const only = req.practiceOnly(unit, stage) && status !== ST.PASS;
+  if (req.prepOn(s, unit, stage) || (only && status !== ST.LOCKED)) {
+    // 練習中：不用共同卷的題目（保留給正式挑戰），不看關卡是否解鎖；只練習的關卡沒有正式挑戰，全部題目都能出
+    const keep = req.practiceOnly(unit, stage) ? [] : await commonIds(req, unit, stage, n, '系統（練習期）');
     const ids = prepPaper(req.bank.bank, unit, stage, n, keep);
     if (!ids.length) fail('這一關的題目不夠練習（題目都在正式挑戰卷裡），請找老師');
     const no = mine.filter(x => x.kind === 'prep').length + 1;
     return paperView(req, await saveActive(req, newActive(req, s.key, unit, stage, no, 'prep', orderPaper(ids, req.bank.byId))), s, h);
   }
-  await req.progressOf([s.key]);
-  const status = req.statusMap(s.key, unit)[stage]!;
   const practice = status === ST.PASS;
-  if (!practice && !CAN_START.includes(status) && !(status === ST.COOP && req.eighthSkip(s))) {
-    fail(status === ST.COOP ? '這一關要先完成共學，請組長按「本組共學完成」後再作答' : '這一關目前是「' + status + '」，還不能作答');
+  if (!practice && !CAN_START.includes(status) && !(status === ST.COOP && req.eighthSkip(s) && !lowLocked(req, h, unit, stage))) {
+    fail(status === ST.COOP ? (s.gk ? '這一關要先完成共學，請組長按「本組共學完成」後再作答' : '這一關要先共學，請老師確認後再作答') : '這一關目前是「' + status + '」，還不能作答');
   }
   const no = mine.filter(x => x.kind !== 'prep').length + 1;
   let act: Active;
@@ -377,7 +384,7 @@ async function startRecite(req: Req, s: Stu, unit: string, n: number, h: History
   await req.progressOf([s.key]);
   const status = req.statusMap(s.key, unit)[RECITE]!;
   const practice = status === ST.PASS;
-  if (!practice && !CAN_START.includes(status)) fail('背誦目前是「' + status + '」，還不能作答');
+  if (!practice && !CAN_START.includes(status)) fail(status === ST.COOP ? '背誦低於 ' + req.coopBelow + ' 分，要先背熟並完成共學，請組長或老師確認後再補考' : '背誦目前是「' + status + '」，還不能作答');
   const mine = h.of(unit, RECITE), no = mine.length + 1;
   const last = mine[mine.length - 1];
   const wrongLast = last ? h.dets.filter(d => d.attemptId === last.id && !d.correct).map(d => d.questionId) : [];
@@ -446,6 +453,7 @@ const MSG: Record<string, string> = {
   practice: '練習完成！練習不會改變過關狀態，成績會列入紀錄；想再練可以回地圖按「重複練習」或「錯題加強」。',
   wrong: '錯題加強完成！錯題要「答對原題」又「答對一題同觀念的類題」才會移除；還沒移除的，可以再按「錯題加強」。',
   prep: '練習完成！現在是「練習中」：這次不計分、不影響過關。可以一直練習，老師切換成「挑戰中」後才開始正式計分（正式第 1 次會用全班共同卷）。',
+  practiceOnly: '練習完成！這個單元的高層次題目比較少，只提供練習：不記分、不影響過關和平時成績，可以一直練習。',
   review: '綜合複習完成！答錯的題目會列入各單元的「錯題加強」。',
   recitePass: '背誦及格！下一關已經解鎖。',
   reciteRetry: '還沒及格：先看下面寫錯的格子，再回「背誦內容」背熟，然後補考（會換一批格子，這次錯的會優先出）。補考及格最高採計 70 分。',
@@ -499,7 +507,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
         yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
         rightAnswer: g.rightText, concept: req.conceptName(q.concept), from: fromOf(req, q),
         misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,
-        detail: remapLetters(q.explanation, q, perms[id] || []), figs: await qFigs(req, q),
+        detail: remapLetters(clozePlain(q.explanation), q, perms[id] || []), figs: await qFigs(req, q),
         // 結果頁要看得到題目圖和選項圖（稽核 CTRL-02：圖片選項只顯示「（圖片選項）」）
         stemImgs: q.stemImages, groupImgs: q.groupImages, ...choiceView(q, answers[id], perms[id] || []),
       });
@@ -512,7 +520,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const priorFails = h.of(unit, stage).filter(x => !isPractice(x.kind) && !x.passed).length;
   await req.progressOf([s.key]);
   const current = rev ? undefined : req.statusMap(s.key, unit)[stage as Stage];
-  const next = nextStatus({ kind, passed, mode, priorFails, eighth: s.scene === SCENE.EIGHTH, current, stage }) as Status | '';
+  const next = nextStatus({ kind, passed, mode, priorFails, eighth: s.scene === SCENE.EIGHTH, low: score < req.coopBelow, current, stage }) as Status | '';
   const attempt = {
     id: act.id, org_id: req.orgId, at: req.iso, student_key: s.key, roster_id: s.rosterId, name: s.name, group_no: s.group, seat: s.seat,
     unit, stage, attempt_no: no, kind, total, correct, revealed: revealed.length, score, passed, mode, helper: mode === 'helped' ? helper : '',
@@ -524,11 +532,14 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   if (!rev && !prep && next) await req.setStatus(s.key, unit, stage, next);
   const countable = !(practice || rev || !GRADE_SCENES.includes(s.scene));
   if (countable) h.atts.push({ ...toAttempt({ ...attempt, at: req.iso }) });
-  const message = stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry)
-    : practice ? MSG[kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry)
-    : next === ST.PASS && req.stagesOf(unit).at(-1) === stage ? MSG.lastPass : MSG[next];   // 最後一關沒有下一關（稽核 CTRL-07）
+  const lowMsg = `這次 ${score} 分，低於 ${req.coopBelow} 分，先不能繼續作答。`;
+  const message = next === ST.COOP && score < req.coopBelow
+    ? lowMsg + (stage === RECITE ? '請回「背誦內容」背熟，' : '請看懂下面錯題的答案和說明，') + (s.gk ? '和小組共學，再請組長（或老師）確認後才能再挑戰' : '再請老師確認後才能再挑戰') + (stage === RECITE ? '。' : '（錯題會優先出現）。')
+    : stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry)
+    : practice ? MSG[prep && req.practiceOnly(unit, stage) ? 'practiceOnly' : kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry)
+    : next === ST.PASS && req.scoredStages(unit).at(-1) === stage ? MSG.lastPass : MSG[next];   // 最後一關沒有下一關（稽核 CTRL-07）
   return {
-    attemptId: act.id, unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong,
+    attemptId: act.id, unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong, practiceOnly: prep && req.practiceOnly(unit, stage),
     images: imgNames.length ? await req.ctx.images(imgNames) : {},
     counted: countable ? countedOf(req, h, unit, stage) : null,
   };
@@ -545,7 +556,7 @@ export async function recordsOf(req: Req, s: Pick<Stu, 'key' | 'cls'>) {
   req.unitsFor(req.gradeOf(s as Stu)).forEach(u => {
     const sm = req.statusMap(s.key, u);
     req.stagesOf(u).forEach(st => {
-      const xs = h.of(u, st).map(a => a.score);
+      const xs = h.of(u, st).filter(a => !(a.kind === 'prep' && req.practiceOnly(u, st))).map(a => a.score);   // 只練習的高層次不列平均
       stageAvg.push({ unit: u, name: req.unitName(u), stage: st, status: sm[st], count: xs.length, avg: avg(xs) });
     });
   });
@@ -588,8 +599,8 @@ export async function group(req: Req, me: Me) {
   const units = req.unitsFor(req.gradeOf(s));
   return {
     group: s.group, groupLabel: gLabel(s.gk), canCoop: req.canCoop(s, members),
-    units: units.map(u => ({ unit: u, name: req.unitName(u), stages: req.stagesOf(u) })),
-    confirm: Object.fromEntries(units.map(u => [u, Object.fromEntries(req.stagesOf(u).map(st => {
+    units: units.map(u => ({ unit: u, name: req.unitName(u), stages: req.scoredStages(u) })),
+    confirm: Object.fromEntries(units.map(u => [u, Object.fromEntries(req.scoredStages(u).map(st => {
       const ok = members.filter(m => req.canCoop(m, members) && req.statusMap(m.key, u)[st] === ST.PASS);
       return [st, { me: ok.some(m => m.key === s.key), anyone: ok.map(m => m.name) }];
     }))])),

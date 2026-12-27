@@ -5,7 +5,7 @@ import {
   optionPerm, autoOK, prepareBank, wordChips, pool, srcLabel,
   sameConceptExtra, commonPaper, retakePaper, wrongPaper, reviewPaper, reviewShares, Picker, orderPaper,
   wrongInfo, keyWindowOf, WRONG_W, type KeyWindows,
-  passedScore, stageGrade, unitGrade, unitGradeFor, numList, examNoOf, DEFAULT_BASES,
+  passedScore, stageGrade, unitGrade, unitGradeFor, noTopGradeFor, numList, examNoOf, DEFAULT_BASES,
   statusMap, nextStatus, gradeOne, spectrumOf, DEFAULT_SPEC, genFromTemplate, setRandom, seeded, termOf, termLabel, parseDates,
 } from '../../supabase/functions/_shared/core/index.ts';
 import { remapLetters } from '../../supabase/functions/api/student.ts';
@@ -91,10 +91,10 @@ describe('詞庫題與實驗關', () => {
   it('實驗題 ≥5 題移到 L4，不足不設實驗關', () => {
     const many = Array.from({ length: 5 }, () => Q({ unit: 'U1', stage: 'L3', types: ['實驗'] }));
     const few = Array.from({ length: 4 }, () => Q({ unit: 'U2', stage: 'L3', types: ['實驗'] }));
-    const b = prepareBank([...many, ...few]);
+    const b = prepareBank([...many, ...few], { wordBank: true, expStage: true, expMin: 5 });
     expect(b.filter(q => q.unit === 'U1').every(q => q.stage === 'L4' && q.stage0 === 'L3')).toBe(true);
     expect(b.filter(q => q.unit === 'U2').every(q => q.stage === 'L3')).toBe(true);
-    expect(prepareBank(many, { wordBank: true, expStage: false, expMin: 5 }).every(q => q.stage === 'L3')).toBe(true);
+    expect(prepareBank(many).every(q => q.stage === 'L3')).toBe(true);   // 預設：實驗題分散在原本的關卡（2026-12-25）
   });
 });
 
@@ -225,6 +225,10 @@ describe('計分與過關狀態', () => {
     expect(nextStatus({ kind: 'A', passed: false, mode: 'solo', priorFails: 0, eighth: false })).toBe(ST.RETRY);
     expect(nextStatus({ kind: 'personal', passed: false, mode: 'solo', priorFails: 1, eighth: false })).toBe(ST.COOP);
     expect(nextStatus({ kind: 'personal', passed: false, mode: 'solo', priorFails: 3, eighth: true })).toBe(ST.RETRY);
+    // 低於 60 分（low）第 1 次就要共學，第八節、背誦也一樣（老師 2026-12-25）
+    expect(nextStatus({ kind: 'A', passed: false, mode: 'solo', priorFails: 0, eighth: false, low: true })).toBe(ST.COOP);
+    expect(nextStatus({ kind: 'A', passed: false, mode: 'solo', priorFails: 0, eighth: true, low: true })).toBe(ST.COOP);
+    expect(nextStatus({ kind: 'A', passed: false, mode: 'solo', priorFails: 0, eighth: false, low: true, stage: 'L0' })).toBe(ST.COOP);
     expect(nextStatus({ kind: 'practice', passed: false, mode: 'practice', priorFails: 0, eighth: false })).toBe(ST.PASS);
     expect(nextStatus({ kind: 'review', passed: true, mode: 'practice', priorFails: 0, eighth: false })).toBe('');
     expect(nextStatus({ kind: 'prep', passed: true, mode: 'practice', priorFails: 0, eighth: false, current: ST.READY })).toBe(ST.READY);
@@ -284,6 +288,26 @@ describe('採計分數與平時成績', () => {
     expect(unitGradeFor(['L1', 'L2', 'L3', 'L5'], { L1: g(60), L2: g(60), L3: g(60), L5: g(60) })!.score).toBe(92);
     expect(unitGradeFor(all, { L1: { score: 50, passed: false, rule: '', n: 1 } })!.score).toBe(35);
     expect(numList('70,76,82,88', DEFAULT_BASES)).toEqual(DEFAULT_BASES);
+  });
+  it('沒有正式高層次的單元：過應用 82～100 分（老師 2026-12-27）', () => {
+    const g = (score: number, passed = true) => ({ score, passed, rule: '', n: 1 });
+    const three: Stage[] = ['L1', 'L2', 'L3'], four: Stage[] = [...three, 'L5'];
+    const all = (x: number) => ({ L1: g(x), L2: g(x), L3: g(x) });
+    expect([100, 90, 80, 60].map(x => noTopGradeFor(three, all(x))!.score)).toEqual([100, 95.5, 91, 82]);
+    expect(noTopGradeFor(['L0', ...three], all(100))!.score).toBe(100);
+    // 前面的關卡不變
+    expect(noTopGradeFor(three, { L1: g(100) })!.score).toBe(75);
+    expect(noTopGradeFor(three, { L1: g(100), L2: g(100), L3: g(50, false) })!.score).toBe(81);
+    expect(noTopGradeFor(three, { L1: g(50, false) })!.score).toBe(35);
+    expect(noTopGradeFor(three, {})).toBeNull();
+    expect(noTopGradeFor(['L1', 'L2'], { L1: g(100), L2: g(100) })!.score).toBe(81);
+    // 以前留有正式高層次成績：取高的
+    expect(noTopGradeFor(four, { ...all(60), L5: g(60) })!.score).toBe(92);
+    expect(noTopGradeFor(four, { ...all(100), L5: g(50, false) })!.score).toBe(100);
+    // 有正式高層次的單元照舊
+    expect(unitGradeFor(four, all(100))!.score).toBe(87);
+  });
+  it('設定值個數不同', () => {
     expect(numList('1,2,3,4,5', DEFAULT_BASES)).toEqual([1, 2, 3, 4, 5]);
   });
   it('段考分段、學期、日期', () => {

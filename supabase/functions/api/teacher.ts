@@ -2,8 +2,8 @@
 import { DuplicateError, type Row } from '../_shared/db.ts';
 import {
   type Attempt, type Detail, type Question, type Stage,
-  DEFAULT_SPEC, GRADE_SCENES, LETTERS, RECITE, ST, clozeStem, STAGES, SPEC_LEVELS, autoOK, avg, examNoOf, gradeOne, genFromTemplate, numList,
-  DEFAULT_BASES, DEFAULT_SPANS, DEFAULT_WEIGHTS, REVIEW_BASES, REVIEW_SPANS, REVIEW_STAGES, REVIEW_WEIGHTS, STAGE_NAMES, pick, spectrumOf, srcLabel, stageGrade, taipeiDate, termLabel, termOf, unique, unitGradeFor,
+  DEFAULT_SPEC, GRADE_SCENES, LETTERS, RECITE, ST, clozePlain, clozeStem, STAGES, SPEC_LEVELS, autoOK, avg, examNoOf, gradeOne, genFromTemplate, numList,
+  DEFAULT_BASES, DEFAULT_SPANS, DEFAULT_WEIGHTS, REVIEW_BASES, REVIEW_SPANS, REVIEW_STAGES, REVIEW_WEIGHTS, STAGE_NAMES, noTopGradeFor, pick, spectrumOf, srcLabel, stageGrade, taipeiDate, termLabel, termOf, unique, unitGradeFor,
   parseDates,
 } from '../_shared/core/index.ts';
 import {
@@ -155,13 +155,15 @@ export async function dashboard(req: Req, me: Me, a: Row) {
   const ids = new Set(atts.map(x => x.id));
   const det = (await req.db.select('attempt_items', { org_id: req.orgId, unit, ...(v ? { student_key: keys } : {}) }))
     .filter(d => !v || ids.has(d.attempt_id)).map(toDetail);
+  /** 只練習的高層次：練習分數不顯示、不列平均 */
+  const scored = (st: string, l: Attempt[]) => (req.practiceOnly(unit, st) ? l.filter(x => x.kind !== 'prep') : l);
   const progress = students.map(({ r, g }) => {
     const k = viewKey(r, v), sm = req.statusMap(k, unit);
     const cells: Row = {};
     stages.forEach(st => {
       const xs = atts.filter(x => x.student === k && x.stage === st).sort((p, q) => p.attemptNo - q.attemptNo);
       cells[st] = {
-        status: sm[st], attempts: xs.length, last: xs.length ? xs[xs.length - 1].score : null,
+        status: sm[st], attempts: xs.length, last: (l => (l.length ? l[l.length - 1].score : null))(scored(st, xs)),
         assisted: xs.filter(x => x.mode === 'helped').length, practices: xs.filter(x => ['practice', 'wrong', 'review', 'live', 'prep'].includes(x.kind)).length,
       };
     });
@@ -186,12 +188,16 @@ export async function dashboard(req: Req, me: Me, a: Row) {
   if (v?.scene !== SCENE.EIGHTH) {
     const mates = gks.flatMap(gk => req.groupMembers(gk));
     await req.progressOf(mates.map(m => m.key));
-    gks.forEach(gk => stages.forEach(st => {
+    gks.forEach(gk => req.scoredStages(unit).forEach(st => {
       const waiting = progress.filter(p => p.gk === gk && p.cells[st].status === ST.COOP).map(p => p.name);
       if (waiting.length) pendingCoop.push({ gk, group: gLabel(gk), stage: st, names: waiting,
         confirmers: (ms => ms.filter(m => req.canCoop(m, ms) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name))(req.groupMembers(gk)) });
     }));
   }
+  // 沒有組別的學生（第八節、暑期自學…）沒有組長能確認：逐人列出，由老師確認（老師 2026-12-25）
+  progress.filter(p => !p.gk).forEach(p => req.scoredStages(unit).forEach(st => {
+    if (p.cells[st].status === ST.COOP) pendingCoop.push({ gk: SOLO_KEY + p.key, group: p.cls.split('-')[0] + '班 ' + p.seat + '號', stage: st, names: [p.name], confirmers: [] });
+  }));
   const prepCls = v ? v.cls : '全部';
   return {
     reviewUnits,
@@ -200,8 +206,8 @@ export async function dashboard(req: Req, me: Me, a: Row) {
     stageSummary: stages.map(st => {
       const xs = atts.filter(x => x.stage === st);
       return {
-        stage: st, passed: progress.filter(p => p.cells[st].status === ST.PASS).length, students: progress.length,
-        waitingCoop: progress.filter(p => p.cells[st].status === ST.COOP).length, avg: avg(xs.map(x => x.score)), attempts: xs.length,
+        stage: st, passed: progress.filter(p => p.cells[st].status === ST.PASS).length, students: progress.length, practiceOnly: req.practiceOnly(unit, st),
+        waitingCoop: progress.filter(p => p.cells[st].status === ST.COOP).length, avg: avg(scored(st, xs).map(x => x.score)), attempts: xs.length,
         firstAvg: avg(xs.filter(x => x.attemptNo === 1 && x.kind !== 'prep').map(x => x.score)),
       };
     }),
@@ -211,10 +217,10 @@ export async function dashboard(req: Req, me: Me, a: Row) {
       const q = req.bank.byId[x.qid];
       return { ...x, stage: q.stage, stem: noU(q.form === 'cloze' ? clozeStem(q) : q.stem).slice(0, 60), concept: req.conceptName(q.concept) } as Row;
     }).sort((p, q) => q.wrong / q.total - p.wrong / p.total || q.total - p.total).slice(0, 20),
-    prepModes: stages.map(st => ({ stage: st, cls: prepCls, mode: prepModeOf(req, prepCls, unit, st) })),
+    prepModes: stages.map(st => ({ stage: st, practiceOnly: req.practiceOnly(unit, st), cls: prepCls, mode: prepModeOf(req, prepCls, unit, st) })),
     papers: stages.map(st => {
       const p = papers.find(x => x.stage === st);
-      return { stage: st, exists: !!p, builder: p?.created_by || '', time: p?.created_at || '', pool: req.bank.bank.filter(q => q.unit === unit && q.stage === st && autoOK(q)).length };
+      return { stage: st, practiceOnly: req.practiceOnly(unit, st), exists: !!p, builder: p?.created_by || '', time: p?.created_at || '', pool: req.bank.bank.filter(q => q.unit === unit && q.stage === st && autoOK(q)).length };
     }),
     pendingCoop,
     coopLog: coopLog.map(c => ({ time: c.at, group: gLabel(c.group_key), stage: c.stage, by: c.confirmer_name, names: c.unlocked_names })),
@@ -226,10 +232,24 @@ function prepModeOf(req: Req, cls: string, unit: string, stage: string) {
 }
 
 /** 老師確認共學（組內沒有已過關的組長、準組長時） */
+const SOLO_KEY = 'student|';
 export async function teacherCoop(req: Req, me: Me, a: Row) {
   requireTeacher(me);
   const gk = String(a.gk || '');
   if (!gk.includes('|')) fail('請重新整理老師後台再確認');
+  if (gk.startsWith(SOLO_KEY)) {
+    const key = gk.slice(SOLO_KEY.length), unit = String(a.unit), stage = String(a.stage) as Stage;
+    const r = req.rosterOfKey(key) || fail('名單裡找不到這位學生，請重新整理');
+    await req.progressOf([key]);
+    if (req.statusMap(key, unit)[stage] !== ST.COOP) fail(r.name + '在「' + (STAGE_NAMES[stage] || stage) + '」不需要共學確認，請重新整理');
+    await req.setStatus(key, unit, stage, ST.RETRY);
+    const v = viewParse(String(a.view || ''));
+    await req.db.insert('coop_logs', [{
+      org_id: req.orgId, at: req.iso, group_key: gk, unit, stage, confirmer_key: 'teacher:' + me.email, confirmer_name: '老師（' + who(me) + '）',
+      unlocked: 1, unlocked_names: r.name, scene: v?.scene || SCENE.CLASS, scene_class: v?.cls || clsKey(r.cls),
+    }]);
+    return { count: 1, names: [r.name] };
+  }
   const names = await unlockCoop(req, gk, String(a.unit), String(a.stage) as Stage, 'teacher:' + me.email, '老師（' + who(me) + '）');
   return { count: names.length, names };
 }
@@ -391,7 +411,7 @@ export async function liveSubmit(req: Req, me: Me, a: Row) {
     attempt_id: aid, org_id: req.orgId, at: req.iso, student_key: s.key, unit: q.unit, stage: q.stage, question_id: q.id, concept: q.concept,
     given: g.given, correct_answer: q.answer, is_correct: g.correct, peeked: false, misconception: g.misconception,
   }]);
-  return { ok: g.correct, given: g.given, answer: q.answer, detail: q.explanation, concept: req.conceptName(q.concept), figs: await qFigs(req, q), misconception: misOf(req, g.misconception) };
+  return { ok: g.correct, given: g.given, answer: q.answer, detail: clozePlain(q.explanation), concept: req.conceptName(q.concept), figs: await qFigs(req, q), misconception: misOf(req, g.misconception) };
 }
 
 // ---------- 個別學生 ----------
@@ -408,6 +428,7 @@ export async function rebuildPaper(req: Req, me: Me, a: Row) {
   requireTeacher(me);
   const unit = String(a.unit), stage = String(a.stage) as Stage;
   if (!req.stagesOf(unit).includes(stage) || stage === RECITE) fail('沒有這個關卡的共同卷');
+  if (req.practiceOnly(unit, stage)) fail('這個單元的高層次題目太少，只供練習、不記分，不用組共同卷');
   await req.db.delete('common_papers', { org_id: req.orgId, unit, stage });
   const ids = await commonIds(req, unit, stage, req.perPaper(unit, stage), who(me) + '（重組）');
   return ids.map(id => ({ qid: id, stem: noU(req.bank.byId[id].stem).slice(0, 50), concept: req.conceptName(req.bank.byId[id].concept) }));
@@ -420,7 +441,7 @@ export async function buildPapers(req: Req, me: Me, a: Row) {
   const has = new Set((await req.db.select('common_papers', { org_id: req.orgId, unit: units })).map(p => p.unit + '|' + p.stage));
   const by = who(me) + (a.rebuild ? '（全部重組）' : '（一次組卷）');
   let built = 0, kept = 0;
-  for (const u of units) for (const st of req.stagesOf(u)) {
+  for (const u of units) for (const st of req.scoredStages(u)) {
     if (st === RECITE) continue;   // 背誦每次隨機抽格子，沒有共同卷
     if (has.has(u + '|' + st)) { kept++; continue; }
     await commonIds(req, u, st, req.perPaper(u, st), by);
@@ -668,6 +689,8 @@ export async function grades(req: Req, me: Me, a: Row) {
   const units = req.unitsFor(0).filter(u => used.has(u) && !req.isReview(u));
   const reviews = req.bank.units.filter(u => u.kind === 'review' && used.has(u.code)).map(u => u.code);
   const rb = numList(req.cfg['複習成績保底'], REVIEW_BASES), rs = numList(req.cfg['複習成績級距'], REVIEW_SPANS), rw = numList(req.cfg['複習表現權重'], REVIEW_WEIGHTS);
+  // 沒有單元用到的關卡（例如不設實驗關時的 L4）不列在計分說明
+  const lessonSts = STAGES.map((s, i) => ({ s, i })).filter(x => req.unitsFor(0).some(u => !req.isReview(u) && req.stagesOf(u).includes(x.s)));
   const rows = studs.map(r => {
     const xs = mine[r.id] || [], xe = elite[r.id] || [];
     const scores: Row = {}, detail: Row = {};
@@ -684,7 +707,8 @@ export async function grades(req: Req, me: Me, a: Row) {
       });
       // L0 背誦另成一筆平時成績（老師 2026-12-16）
       if (sts.includes(RECITE)) { const g = by[RECITE]; cscores[u] = g ? g.score : null; cdetail[u] = g ? g.rule : ''; }
-      const ug = unitGradeFor(sts, by, bases, spans, perf);
+      // 沒有正式高層次的單元，過應用最高 100 分（以前已經有正式高層次成績的取高的，不會往下掉）
+      const ug = req.hasScoredTop(u) ? unitGradeFor(sts, by, bases, spans, perf) : noTopGradeFor(sts, by, bases, spans, perf);
       scores[u] = ug ? ug.score : null;
       detail[u] = ug ? ug.detail : '';
     });
@@ -704,7 +728,8 @@ export async function grades(req: Req, me: Me, a: Row) {
     return { cls: clsKey(r.cls), seat: seatKey(r.seat), name: r.name, note: r.note || '', scores, detail, rscores, rdetail, cscores, cdetail };
   });
   return {
-    views: pv.views, view: pv.view, exams, exam: examNo, bases, spans, perf, stages: STAGES, units: units.map(u => req.unitOpt(u)), rows,
+    views: pv.views, view: pv.view, exams, exam: examNo, bases: lessonSts.map(x => bases[x.i]), spans: lessonSts.map(x => spans[x.i]), perf: lessonSts.map(x => perf[x.i]), stages: lessonSts.map(x => x.s), units: units.map(u => req.unitOpt(u)), rows,
+    noTop: { base: bases[2], units: units.filter(u => !req.hasScoredTop(u) && req.stagesOf(u).includes('L3') && !req.stagesOf(u).includes('L4')).map(u => req.unitName(u)) },
     recites: units.filter(u => req.stagesOf(u).includes(RECITE) && atts.some(x => x.unit === u && x.stage === RECITE)).map(u => ({ unit: u, name: req.unitName(u), pass: req.passScore(u, RECITE) })),
     reviews: reviews.map(u => ({ unit: u, name: req.unitName(u) })), reviewRule: { bases: rb, spans: rs, perf: rw, names: REVIEW_STAGES.map(s => STAGE_NAMES[s]) },
     dates, terms, term, termRange: range, allDates: parseDates(req.cfg['段考日期']),

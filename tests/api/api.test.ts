@@ -110,7 +110,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     let r = await ok(s1, 'init');
     expect(r.me.student.scene).toBe('原班');
     const u = r.units.find((x: any) => x.unit === '0401');
-    expect(u.stages.map((x: any) => x.stage)).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
+    expect(u.stages.map((x: any) => x.stage)).toEqual(['L1', 'L2', 'L3', 'L5']);
     expect(u.stages[0].status).toBe('可作答');
     expect(u.stages[1].status).toBe('未解鎖');
     expect(r.units.some((x: any) => x.unit === '04OL')).toBe(false);   // 舊綱題不開放
@@ -150,7 +150,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     await ok(s2, 'submit', { attemptId: a.attemptId, answers: await answersFor(a.attemptId, true), mode: '獨立完成' });
 
     let p = await ok(s2, 'start', { unit: '0401', stage: 'L2' });
-    let r = await ok(s2, 'submit', { attemptId: p.attemptId, answers: {}, mode: '獨立完成' });
+    let r = await ok(s2, 'submit', { attemptId: p.attemptId, answers: Object.fromEntries(Object.entries(await answersFor(p.attemptId, true)).slice(0, 6)), mode: '獨立完成' });   // 60 分
     expect(r.status).toBe('可再作答');
     p = await ok(s2, 'start', { unit: '0401', stage: 'L2' });
     expect(p.kind).toBe('personal');
@@ -231,7 +231,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     expect(r1.counted.score).toBe(64);
     expect(r1.wrong[0].stem).toMatch(/（　　）/);
 
-    // 補考：上次錯的 9 格都會出（最多一半 12 格）；再沒及格也不用共學
+    // 補考：上次錯的 9 格都會出（最多一半 12 格）；60 分以上沒及格不用共學，低於 60 分要老師或組長確認
     const p2 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
     expect(p2.items.length).toBe(25);
     // 有多種問法的句子換另一種問法（同一句、不同問法）
@@ -242,7 +242,11 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
       else expect(ids2.some(x => x.startsWith(m[1] + '-v') && !x.startsWith(m[1] + '-v' + m[2] + '-'))).toBe(true);
     });
     const r2 = await ok(s8, 'submit', { attemptId: p2.attemptId, answers: {}, mode: '獨立完成' });
-    expect(r2.status).toBe('可再作答');
+    expect(r2.status).toBe('待共學');
+    expect(r2.message).toMatch(/低於 60 分.*背誦內容/);
+    expect((await call(s8, 'start', { unit: '0702', stage: 'L0' })).ok).toBe(false);
+    const dl = await ok('teacher@' + DOMAIN, 'dashboard', { view: '原班|303', unit: '0702' });
+    await ok('teacher@' + DOMAIN, 'teacherCoop', { gk: dl.pendingCoop.find((x: any) => x.stage === 'L0').gk, unit: '0702', stage: 'L0' });
 
     // 再補考 96 分 → 及格，採計最高 70
     const p3 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });

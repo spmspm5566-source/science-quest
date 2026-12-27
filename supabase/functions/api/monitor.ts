@@ -110,7 +110,7 @@ export async function classHelp(req: Req, me: Me, a: Row) {
   const [act] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, unit: mon.unit }, { order: [['created_at', 'desc']], limit: 1 });
   await req.progressOf([s.key]);
   const sm = req.statusMap(s.key, mon.unit);
-  const stage = act?.stage || req.stagesOf(mon.unit).find(st => sm[st] !== ST.PASS) || '';
+  const stage = act?.stage || req.scoredStages(mon.unit).find(st => sm[st] !== ST.PASS) || '';
   const id = crypto.randomUUID();
   await req.db.insert('help_requests', [{ id, org_id: req.orgId, monitor_id: mon.id, student_key: s.key, unit: mon.unit, stage, at: req.iso }]);
   return { help: { id, at: req.iso } };
@@ -180,8 +180,9 @@ async function stateOf(req: Req, row: Row) {
       state = sm[stage as Stage] === ST.COOP ? 'coop' : last.passed ? 'pass' : 'fail';
       extra.score = last.score;
     } else {
-      stage = stages.find(st => sm[st] !== ST.PASS) || stages[stages.length - 1] || '';
-      state = stages.length && stages.every(st => sm[st] === ST.PASS) ? 'pass' : sm[stage as Stage] === ST.COOP ? 'coop' : 'idle';
+      const goal = req.scoredStages(unit);   // 只練習的高層次不算在過關進度
+      stage = goal.find(st => sm[st] !== ST.PASS) || goal[goal.length - 1] || '';
+      state = goal.length && goal.every(st => sm[st] === ST.PASS) ? 'pass' : sm[stage as Stage] === ST.COOP ? 'coop' : 'idle';
     }
     const passedStages = stages.filter(st => sm[st] === ST.PASS).length;
     return { ...p, state, stage, passedStages, passedNow: new Set(mine.filter(x => !isPractice(x.kind) && x.status_after === ST.PASS).map(x => x.stage)).size, ...extra };

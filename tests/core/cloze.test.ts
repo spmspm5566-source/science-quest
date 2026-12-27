@@ -1,6 +1,6 @@
 // L0 背誦（2026-12-16）：格子拆解、答案比對、抽格、採計規則
 import { describe, expect, it } from 'vitest';
-import { type Question, ST, clozeAnswers, clozeCorrect, clozeFigPerm, clozeGroups, clozePaper, clozeParts, clozeStem, nextStatus, normAns, reciteGrade, reciteSheet } from '../../supabase/functions/_shared/core/index.ts';
+import { type Question, ST, clozeAnswers, clozeCorrect, clozeFigPerm, clozeGroups, clozePaper, clozeParts, clozePlain, clozeStem, nextStatus, normAns, reciteGrade, reciteSheet } from '../../supabase/functions/_shared/core/index.ts';
 
 const SENT = '地球依{{逆}}時鐘方向自轉，由{{西向東|西往東}}自轉，日月星辰{{東}}升{{西}}落。';
 const mk = (id: string, stem: string, answer: string, dup: string): Question => ({
@@ -47,7 +47,7 @@ describe('L0 背誦', () => {
     const ng = reciteGrade([at(50, false, 1), at(65, false, 2)], 70)!;
     expect([ng.score, ng.passed]).toEqual([65, false]);
   });
-  it('沒及格一律可再作答（不共學）', () => {
+  it('60 分以上沒及格一律可再作答（不共學）', () => {
     expect(nextStatus({ kind: 'personal', passed: false, mode: 'solo', priorFails: 3, eighth: false, stage: 'L0' })).toBe(ST.RETRY);
     expect(nextStatus({ kind: 'personal', passed: false, mode: 'solo', priorFails: 3, eighth: false, stage: 'L1' })).toBe(ST.COOP);
   });
@@ -108,4 +108,9 @@ describe('L0 背誦', () => {
     expect(sheet[2].parts.filter(x => 'a' in x).length).toBe(2);
     expect(sheet[2].no).toBe(9);
   });
+});
+
+it('詳解不露出填充符號，只留第一種寫法', () => {
+  expect(clozePlain('鋅片是{{負}}極，外皮是{{活線|火線}}。')).toBe('鋅片是負極，外皮是活線。');
+  expect(clozePlain('一般詳解')).toBe('一般詳解');
 });

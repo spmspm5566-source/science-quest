@@ -22,19 +22,19 @@ describe.skipIf(!hasData)('答案疑義', () => {
     const good = await t.answersFor(p.attemptId, true), bad = await t.answersFor(p.attemptId, false);
     // 有作答的錯答案（詞庫題的「全錯」是空白＝未作答，不能提疑義）排前面，方便挑來提疑義
     const filled = (id: string) => !(Array.isArray(bad[id]) && !(bad[id] as unknown[]).length);
-    const all = Object.keys(good);
-    const ids = [...all.slice(0, right), ...all.slice(right).sort((a, b) => Number(filled(b)) - Number(filled(a)))];
+    const all = Object.keys(good).sort((a, b) => Number(filled(a)) - Number(filled(b)));   // 詞庫題優先答對，留下能提疑義的題目
+    const ids = [...all.slice(0, right), ...all.slice(right).reverse()];
     const answers = Object.fromEntries(ids.map((id, i) => [id, i < right ? good[id] : bad[id]]));
     const r = await t.ok(email, 'submit', { attemptId: p.attemptId, answers, mode: '獨立完成' });
     return { r, ids };
   }
 
   it('沒過關 → 提出疑義 → 老師算對：重新計分、及格就過關，學生看得到結果', async () => {
-    const { r, ids } = await playWith(S(1), 7);   // 10 題對 7 題＝70，及格 80
+    const { r, ids } = await playWith(S(1), 8);   // 10 題對 8 題＝80，基礎概念及格 90
     expect(r.attemptId).toBeTruthy();
     expect(r.passed).toBe(false);
     expect(r.status).toBe('可再作答');
-    const qid = ids[7];
+    const qid = ids[8];
     expect(r.wrong.map((w: any) => w.qid)).toContain(qid);
     expect(await t.err(S(1), 'dispute', { attemptId: r.attemptId, qid, reason: '' })).toMatch(/理由/);
     await t.ok(S(1), 'dispute', { attemptId: r.attemptId, qid, reason: '我的寫法意思一樣' });
@@ -53,7 +53,7 @@ describe.skipIf(!hasData)('答案疑義', () => {
     expect(await t.err(TEACHER, 'decideDispute', { id: d.id, accept: false })).toMatch(/已經審過/);
 
     const rec = await t.ok(S(1), 'records');
-    expect(rec.attempts.at(-1).score).toBe(80);
+    expect(rec.attempts.at(-1).score).toBe(90);
     expect(rec.attempts.at(-1).passed).toBe(true);
     expect(rec.disputes[0]).toMatchObject({ status: 'accepted', reply: '可以接受' });
     const u = (await t.ok(S(1), 'init')).units.find((x: any) => x.unit === UNIT);

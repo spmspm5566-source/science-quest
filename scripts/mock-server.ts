@@ -10,8 +10,11 @@ import { LETTERS, expandReviews, prepareBank, type Question } from '../supabase/
 import type { Db } from '../supabase/functions/_shared/db.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const DATA = path.resolve(ROOT, '../系統/部署資料/新版匯入');
-const IMG = path.resolve(ROOT, '../系統/部署資料/images');
+/** MOCK_DATA＝待匯入資料夾（內含 新版匯入、images），上線前先看新題庫；MOCK_DATA 有設時，還沒開放的單元也全部打開（只影響本機假資料） */
+const PREVIEW = process.env.MOCK_DATA;
+const BASE_DIR = PREVIEW ? path.resolve(ROOT, PREVIEW) : path.resolve(ROOT, '../系統/部署資料');
+const DATA = path.join(BASE_DIR, '新版匯入');
+const IMG = path.join(BASE_DIR, 'images');
 export const DOMAIN = 'school.test';
 export const TEACHER = 'teacher@' + DOMAIN;
 
@@ -54,7 +57,7 @@ export const ACCOUNTS = [
   { email: 's2@' + DOMAIN, label: '303 班 2 號（第 1 組組員，待共學）' },
   { email: 's3@' + DOMAIN, label: '303 班 3 號（第 1 組助教，已過第 2 關）' },
   { email: 's4@' + DOMAIN, label: '303 班 4 號（第 2 組組長）' },
-  { email: 's5@' + DOMAIN, label: '303 班 5 號（第 2 組組員）' },
+  { email: 's5@' + DOMAIN, label: '303 班 5 號（第 2 組組員，待共學）' },
   { email: 'new@' + DOMAIN, label: '還沒綁定的新學生' },
 ];
 
@@ -66,13 +69,12 @@ async function seed() {
   const s = (n: number) => 's' + n + '@' + DOMAIN;
   await play(s(1), '0401', 'L1', true);
   await play(s(2), '0401', 'L1', true);
-  await play(s(2), '0401', 'L2', false);
-  await play(s(2), '0401', 'L2', false);   // 第 2 次沒過 → 待共學
+  await play(s(2), '0401', 'L2', false);   // 低於 60 分 → 第 1 次就待共學
   await play(s(3), '0401', 'L1', true);
   await play(s(3), '0401', 'L2', true);   // 助教已過關：組長今天沒登入時可以代按共學完成
   await play(s(4), '0401', 'L1', true);
   await play(s(4), '0401', 'L2', true);
-  await play(s(5), '0401', 'L1', false);
+  await play(s(5), '0401', 'L1', false);   // 低於 60 分 → 待共學
 }
 
 let ready: Promise<void> | null = null;
@@ -88,6 +90,7 @@ export function init() {
       concepts: read('concepts'), misconceptions: read('misconceptions'),
       questions: read('questions'), question_templates: read('question_templates'), roster: read('roster'),
     };
+    if (PREVIEW) data.unit_stages.forEach(u => { u.open = true; });
     await importAll(db, data, { name: '測試國中', domain: DOMAIN, ownerEmail: TEACHER, ownerName: '測試老師' });
     const rv: Record<string, string[]> = {};
     (data.review_members || []).forEach(r => (rv[r.review] ||= []).push(r.member));

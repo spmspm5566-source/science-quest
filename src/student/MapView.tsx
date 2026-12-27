@@ -1,4 +1,4 @@
-// 闖關地圖：選單元 → 5 關（L1～L5）或大單元複習 3 關（R1～R3）狀態與按鈕；綜合複習；本組待共學提醒
+// 闖關地圖：選單元 → 各關（L1～L5，預設沒有 L4）或大單元複習 3 關（R1～R3）狀態與按鈕；綜合複習；本組待共學提醒
 import { useEffect, useState } from 'react';
 import { LESSON_STAGES, REVIEW_STAGES, STAGES } from '../../supabase/functions/_shared/core/types.ts';
 import type { InitData, StageInfo, UnitInfo } from '../types.ts';
@@ -11,7 +11,7 @@ export function MapView({ init, onStart, onReview, onCoop, onRecite }: {
   onRecite: (unit: string) => void;
 }) {
   const units = init.units || [];
-  const firstOpen = units.find(u => u.stages.some(s => s.inProgress || s.status !== '未解鎖' && s.status !== '已過關')) || units[0];
+  const firstOpen = units.find(u => u.stages.some(s => s.inProgress || !s.practiceOnly && s.status !== '未解鎖' && s.status !== '已過關')) || units[0];
   const [unit, setUnit] = useState(() => {
     const saved = localStorage.getItem(UNIT_KEY);
     return units.some(u => u.unit === saved) ? saved! : firstOpen?.unit || '';
@@ -53,7 +53,7 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
           className={cx('flex min-h-11 items-center gap-3 rounded-xl px-3 text-left', u.unit === current ? 'bg-brand-soft' : 'hover:bg-slate-50')}>
           <span className="min-w-0 flex-1 truncate">{u.kind === 'review' && '📘 '}{u.name}</span>
           <span className="flex gap-1">
-            {(u.kind === 'review' ? REVIEW_STAGES : LESSON_STAGES).map(st => { const s = u.stages.find(x => x.stage === st); return <span key={st} title={s ? stageName(st) + '：' + s.status : ''} className={cx('h-3.5 w-3.5 rounded-full', s ? stBg(s.status) : 'bg-transparent')} />; })}
+            {(u.kind === 'review' ? REVIEW_STAGES : LESSON_STAGES.filter(x => x !== 'L4' || units.some(y => y.stages.some(z => z.stage === x)))).map(st => { const s = u.stages.find(x => x.stage === st); return <span key={st} title={s ? stageName(st) + '：' + s.status : ''} className={cx('h-3.5 w-3.5 rounded-full', s ? stBg(s.status) : 'bg-transparent')} />; })}
           </span>
         </button>
       ))}
@@ -64,7 +64,7 @@ function Overview({ units, current, pick }: { units: UnitInfo[]; current: string
 function UnitCard({ u, init, onStart, onRecite }: { u: UnitInfo; init: InitData; onStart: (unit: string, stage: string, kind?: string) => void; onRecite: (unit: string) => void }) {
   if (u.kind === 'review') return (
     <Card title={<>📘 {u.name}</>}>
-      <Muted className="mb-3">範圍：{u.members?.join('；')}。闖關順序：觀念總整理（各節的基礎、理解題）→ 跨節混合（各節的應用、實驗題混在一起）{u.stages.some(s => s.stage === 'R3') ? ' → 整合題組（跨節整合題）' : ''}。答錯的題目會告訴你出自哪個重點、哪一節，可以回那一節看觀念。成績另外記成「複習成績」。</Muted>
+      <Muted className="mb-3">範圍：{u.members?.join('；')}。闖關順序：觀念總整理（各節的基礎、理解題）→ 跨節混合（各節的應用題混在一起）{u.stages.some(s => s.stage === 'R3') ? ' → 整合題組（跨節整合題）' : ''}。答錯的題目會告訴你出自哪個重點、哪一節，可以回那一節看觀念。成績另外記成「複習成績」。</Muted>
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
         {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} />)}
       </div>
@@ -72,7 +72,7 @@ function UnitCard({ u, init, onStart, onRecite }: { u: UnitInfo; init: InitData;
   );
   return (
     <Card title={<>{u.name}{u.done === true && <span className="ml-2 text-sm font-normal text-st-pass">✓ 老師已上完</span>}{u.done === false && <span className="ml-2 text-sm font-normal text-muted">（課前自學：在家只能做前兩關）</span>}</>}>
-      <Muted className="mb-3">闖關順序：{u.stages.some(s => s.stage === 'L0') && '背誦（先看「背誦內容」背熟，再考填充；成績算平時成績）→ '}基礎概念 → 概念理解 → 知識應用 → 實驗與數據 → 綜合探究（有些單元沒有實驗與數據）。每一關達到及格分數並「獨立完成」才算過關；已過關的關卡可以重複練習、錯題加強。</Muted>
+      <Muted className="mb-3">闖關順序：{u.stages.some(s => s.stage === 'L0') && '背誦（先看「背誦內容」背熟，再考填充；成績算平時成績）→ '}{u.stages.filter(s => s.stage !== 'L0').map(s => stageName(s.stage) + (s.practiceOnly ? '（題目較少，只練習、不記分）' : '')).join(' → ')}。每一關達到及格分數並「獨立完成」才算過關；{`低於 ${init.coopBelow} 分要先共學，經${init.eighthSkip ? '' : '組長或'}老師確認才能再挑戰；`}已過關的關卡可以重複練習、錯題加強。</Muted>
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} onRecite={onRecite} />)}
       </div>
@@ -84,13 +84,15 @@ const KN: Record<string, string> = { practice: '繼續重複練習', wrong: '繼
 
 function Tile({ unit, s, eighthSkip, onStart, onRecite }: { unit: string; s: StageInfo; eighthSkip: boolean; onStart: (unit: string, stage: string, kind?: string) => void; onRecite?: (unit: string) => void }) {
   const go = (kind?: string) => onStart(unit, s.stage, kind);
+  const only = !!s.practiceOnly && s.status !== '已過關';   // 高層次題目太少：只練習、不記分
   let btn: React.ReactNode;
   const recite = s.stage === 'L0' && onRecite;
+  const coopText = s.coopBy.length ? '共學後請 ' + s.coopBy.join('、') + ' 確認' : '共學後請老師確認';
   if (recite && s.homeBlocked && s.status !== '未解鎖') btn = <Btn disabled>🏠 老師上完這個單元後才能在家寫</Btn>;
   else if (recite) btn = (
     <div className="flex flex-col gap-1.5">
       <Btn kind="ghost" onClick={() => onRecite(unit)}>📖 背誦內容</Btn>
-      <Btn onClick={() => go()}>{s.inProgress ? '繼續背誦考試' : s.status === '已過關' ? '↻ 再考一次（練習）' : s.status === '可作答' ? '開始背誦考試' : '補考'}</Btn>
+      {s.status === '待共學' && !s.inProgress ? <Btn disabled>{coopText}</Btn> : <Btn onClick={() => go()}>{s.inProgress ? '繼續背誦考試' : s.status === '已過關' ? '↻ 再考一次（練習）' : s.status === '可作答' ? '開始背誦考試' : '補考'}</Btn>}
     </div>
   );
   else if (s.inProgress) btn = (
@@ -102,11 +104,12 @@ function Tile({ unit, s, eighthSkip, onStart, onRecite }: { unit: string; s: Sta
   );
   else if (s.prep && !(s.homeBlocked && s.status !== '未解鎖')) btn = <Btn onClick={() => go()}>✏️ 練習（不計分）</Btn>;
   else if (s.homeBlocked && s.status !== '未解鎖') btn = <Btn disabled>🏠 老師上完這個單元後才能在家寫</Btn>;
+  else if (only && s.status !== '未解鎖') btn = <Btn onClick={() => go()}>✏️ 練習（不記分）</Btn>;
   else if (s.status === '可作答') btn = <Btn onClick={() => go()}>開始作答</Btn>;
   else if (s.status === '可再作答') btn = <Btn onClick={() => go()}>再作答一次</Btn>;
   else if (s.status === '待獨立作答') btn = <Btn onClick={() => go()}>獨立再作答</Btn>;
-  else if (s.status === '待共學' && eighthSkip) btn = <Btn onClick={() => go()}>再作答一次（第八節不用共學）</Btn>;
-  else if (s.status === '待共學') btn = <Btn disabled>{s.coopBy.length ? '共學後請 ' + s.coopBy.join('、') + ' 確認' : '共學後請老師確認'}</Btn>;
+  else if (s.status === '待共學' && eighthSkip && !s.coopLow) btn = <Btn onClick={() => go()}>再作答一次（第八節不用共學）</Btn>;
+  else if (s.status === '待共學') btn = <Btn disabled>{coopText}</Btn>;
   else if (s.status === '已過關') btn = (
     <div className="flex flex-col gap-1.5">
       <Btn kind="ghost" onClick={() => go()}>↻ 重複練習</Btn>
@@ -121,12 +124,12 @@ function Tile({ unit, s, eighthSkip, onStart, onRecite }: { unit: string; s: Sta
   return (
     <div className="flex min-h-40 flex-col gap-1.5 rounded-xl border border-line p-3">
       <div className="text-lg font-bold">{stageName(s.stage)}</div>
-      <div className="flex flex-wrap gap-1"><Chip status={s.status} />{s.prep && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] text-amber-800">練習中・不計分</span>}</div>
-      <div className="text-sm leading-relaxed text-muted">
+      <div className="flex flex-wrap gap-1">{!(only && s.status !== '未解鎖') && <Chip status={s.status} />}{only && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] text-amber-800">只練習・不記分</span>}{s.prep && !only && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] text-amber-800">練習中・不計分</span>}</div>
+      {only ? <div className="text-sm leading-relaxed text-muted">題目較少，不影響過關和成績{s.practices > 0 && <><br />已練習 {s.practices} 次</>}</div> : <div className="text-sm leading-relaxed text-muted">
         及格 {s.pass} 分・作答 {s.attempts} 次{s.practices ? '（含練習 ' + s.practices + ' 次）' : ''}
         {s.best != null && <><br />最高 {s.best} 分・平均 {s.avg}</>}
         {s.counted && <><br /><b className="text-ink">採計 {s.counted.score} 分</b>{s.counted.passed ? '' : '（暫定）'}</>}
-      </div>
+      </div>}
       <div className="mt-auto pt-1 [&>button]:w-full">{btn}</div>
     </div>
   );
@@ -160,7 +163,7 @@ function ReviewCard({ init, onReview }: { init: InitData; onReview: (units: stri
               })}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Select label="階段" value={stage} onChange={setStage} options={[{ value: '全部', label: '各階段混合' }, ...STAGES.map(s => ({ value: s, label: stageName(s) }))]} />
+              <Select label="階段" value={stage} onChange={setStage} options={[{ value: '全部', label: '各階段混合' }, ...STAGES.filter(s => s !== 'L4' || (init.units || []).some(u => u.stages.some(x => x.stage === s))).map(s => ({ value: s, label: stageName(s) }))]} />
               <Select label="題數" value={String(n)} onChange={v => setN(Number(v))} options={[5, 10, 15, 20, 30, 40, 50].map(x => ({ value: String(x), label: x + ' 題' }))} />
               <Btn disabled={!sel.length} onClick={() => onReview(sel, stage, n)}>開始複習</Btn>
             </div>

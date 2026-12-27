@@ -52,10 +52,12 @@ export async function setup() {
     }
     return out;
   }
-  /** 開卷並交卷（全對或全錯） */
-  async function play(email: string, unit: string, stage: string, right: boolean, extra: Record<string, unknown> = {}) {
+  /** 開卷並交卷（true＝全對、false＝全錯、數字＝答對前幾題） */
+  async function play(email: string, unit: string, stage: string, right: boolean | number, extra: Record<string, unknown> = {}) {
     const p = await ok(email, 'start', { unit, stage, ...extra });
-    return ok(email, 'submit', { attemptId: p.attemptId, answers: await answersFor(p.attemptId, right), mode: '獨立完成' });
+    const good = await answersFor(p.attemptId, true), bad = await answersFor(p.attemptId, false), n = right === true ? Infinity : Number(right);
+    const answers = Object.fromEntries(Object.keys(good).map((id, i) => [id, i < n ? good[id] : bad[id]]));
+    return ok(email, 'submit', { attemptId: p.attemptId, answers, mode: '獨立完成' });
   }
   const rosterId = async (cls: string, seat: string) => (await db.select('roster', { cls, seat }))[0].id as string;
   return { db, bank, clock, call, ok, err, answersFor, play, rosterId };

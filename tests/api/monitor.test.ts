@@ -51,7 +51,7 @@ describe.skipIf(!hasData)('課堂即時監看', () => {
     t.clock.now += 2 * 60_000;   // 平板沒再回報 → 離線
     st = await state();
     expect(st.alerts.some((a: any) => a.type === 'offline')).toBe(true);
-    await t.ok(S(2), 'submit', { attemptId: p.attemptId, answers: await t.answersFor(p.attemptId, false), mode: '獨立完成' });
+    await t.ok(S(2), 'submit', { attemptId: p.attemptId, answers: { ...await t.answersFor(p.attemptId, false), ...Object.fromEntries(Object.entries(await t.answersFor(p.attemptId, true)).slice(0, 6)) }, mode: '獨立完成' });   // 60 分：可以自己再作答
   });
 
   it('連續沒過、交卷太快、錯題排行（作答 3 人以上）', async () => {

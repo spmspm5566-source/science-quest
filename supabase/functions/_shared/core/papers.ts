@@ -9,6 +9,11 @@ import type { WrongItem } from './wrong.ts';
 /** 舊課綱題（題型含「舊課綱」，只在 L5）每份卷最多幾題（老師 2026-12-14：少量給程度好的學生練習） */
 export const OLD_MAX = 2;
 export const isOld = (q: Question) => q.types.includes('舊課綱');
+/** 一份卷最多出得了幾題：同題群組只算一題，舊課綱題最多 OLD_MAX 題 */
+export function paperCapacity(qs: Question[]): number {
+  const keys = (l: Question[]) => new Set(l.map(q => q.dupGroup || q.id)).size;
+  return keys(qs.filter(q => !isOld(q))) + Math.min(OLD_MAX, keys(qs.filter(isOld)));
+}
 
 // ---------- 題組（稽核 CTRL-03：「承上題」不能單獨出現、題組不能被打散） ----------
 /** 題目要接著前面的題目才看得懂：題幹開頭是「承上題」「承(1)題」 */

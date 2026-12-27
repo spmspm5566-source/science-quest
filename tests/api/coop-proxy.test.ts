@@ -18,7 +18,7 @@ describe.skipIf(!hasData)('助教代理共學確認', () => {
     await join(kid, '12', '組員');
     for (const e of [ta, kid]) await t.play(e, '0401', 'L1', true);
     await t.play(ta, '0401', 'L2', true);
-    await t.play(kid, '0401', 'L2', false);
+    await t.play(kid, '0401', 'L2', 6);
     expect((await t.play(kid, '0401', 'L2', false)).status).toBe('待共學');
   }, 120_000);
 

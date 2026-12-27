@@ -238,9 +238,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
 export function Imgs({ names, map, className, inChoice }: { names?: string[]; map?: Record<string, string>; className?: string; inChoice?: boolean }) {
   const { zoom } = useUi();
   if (!names?.length) return null;
-  const cls = 'max-h-60 min-h-10 min-w-16 max-w-full rounded-lg border border-line bg-slate-50';
+  const cls = 'max-h-60 min-h-10 min-w-16 max-w-full rounded-lg border border-line bg-slate-50 object-contain';
   return (
-    <span className={cx('flex flex-wrap gap-2', className)}>
+    <span className={cx('flex flex-wrap items-start gap-2', className)}>
       {names.map(n => map?.[n]
         ? inChoice
           ? <span key={n} className="relative inline-block max-w-full">
@@ -261,8 +261,8 @@ export function Figs({ urls }: { urls?: string[] }) {
   const { zoom } = useUi();
   if (!urls?.length) return null;
   return (
-    <div className="mt-2 flex flex-wrap gap-2">
-      {urls.map(u => <img key={u} src={u} alt="" onClick={() => zoom(u)} className="max-h-80 min-h-10 min-w-16 max-w-full cursor-zoom-in rounded-lg border border-line bg-slate-50" />)}
+    <div className="mt-2 flex flex-wrap items-start gap-2">
+      {urls.map(u => <img key={u} src={u} alt="" onClick={() => zoom(u)} className="max-h-80 min-h-10 min-w-16 max-w-full cursor-zoom-in rounded-lg border border-line bg-slate-50 object-contain" />)}
     </div>
   );
 }

@@ -71,6 +71,9 @@ export function clozeResolve(stem: string, perm?: unknown, seed = stem): string 
 }
 const stemOf = (q: Question, perm?: unknown) => clozeResolve(q.stem, perm, sentOf(q));
 
+/** 詳解顯示用：完整句子的 {{答案|其他寫法}} 換成第一種寫法，不讓學生看到符號 */
+export const clozePlain = (t: string) => (t || '').replace(CLOZE_RE, (_, x: string) => x.split('|')[0].trim());
+
 /** 這題是句子裡第幾格（ID 最後一段，1 起算 → 0 起算） */
 export const clozeIdx = (q: Question) => Number(q.id.split('-').pop()) - 1;
 export function clozeAnswers(q: Question, perm?: unknown): string[] {

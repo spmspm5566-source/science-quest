@@ -18,15 +18,18 @@ export const CAN_START: Status[] = [ST.READY, ST.RETRY, ST.SOLO];
 
 /**
  * 交卷後的狀態。第一次沒過→可再作答（自己看詳解再作答）；之後再沒過→待共學；
- * 第八節不共學，沒過一律可再作答；及格但被協助→待獨立作答。
+ * 分數太低（low，預設低於 60 分，多半是亂猜）→第一次就待共學，組長或老師確認後才能再作答（老師 2026-12-25）；
+ * 背誦、第八節也適用這條（老師 2026-12-25），其餘照舊：60 分以上沒過一律可再作答、不共學；及格但被協助→待獨立作答。
  */
-export function nextStatus(o: { kind: Kind; passed: boolean; mode: 'solo' | 'helped' | 'practice'; priorFails: number; eighth: boolean; current?: Status; stage?: string }): Status | '' {
+export function nextStatus(o: { kind: Kind; passed: boolean; mode: 'solo' | 'helped' | 'practice'; priorFails: number; eighth: boolean; low?: boolean; current?: Status; stage?: string }): Status | '' {
   if (o.kind === 'review') return '';
   if (o.kind === 'prep') return o.current ?? '';
   if (isPractice(o.kind)) return ST.PASS;
   if (o.passed) return o.mode === 'solo' ? ST.PASS : ST.SOLO;
-  // L0 背誦不共學：沒過就補考（老師 2026-12-16）
-  return o.priorFails === 0 || o.eighth || o.stage === RECITE ? ST.RETRY : ST.COOP;
+  if (o.low) return ST.COOP;
+  // L0 背誦、第八節：不到及格但沒有低於共學門檻，直接補考（老師 2026-12-16）
+  if (o.eighth || o.stage === RECITE) return ST.RETRY;
+  return o.priorFails === 0 ? ST.RETRY : ST.COOP;
 }
 
 // ---------- 單題計分 ----------
@@ -152,4 +155,15 @@ export function unitGradeFor(present: Stage[], byStage: Partial<Record<Stage, St
   const gs = sts.map(s => byStage[s] ?? null);
   const pickI = (a: number[]) => ix.map(i => a[i]);
   return gs.some(Boolean) ? unitGrade(gs, pickI(bases), pickI(spans), pickI(w), sts) : null;
+}
+/**
+ * 沒有正式高層次的單元（沒有題目，或題目太少只練習）：應用是最後一關，過應用＝保底～100 分（預設 82～100；老師 2026-12-27）。
+ * 以前留有正式高層次成績的，兩種算法取高的，不會往下掉。
+ */
+export function noTopGradeFor(present: Stage[], byStage: Partial<Record<Stage, StageGrade | null>>,
+  bases = DEFAULT_BASES, spans = DEFAULT_SPANS, w = DEFAULT_WEIGHTS) {
+  const i = Math.max(...present.filter(s => s !== 'L5').map(s => (STAGES as readonly Stage[]).indexOf(s)));   // 最後一關；應用以前就結束的單元不拉高
+  const top = unitGradeFor(present.filter(s => s !== 'L5'), byStage, bases, spans.map((x, k) => (k === i && i >= STAGES.indexOf('L3') ? 100 - bases[i] : x)), w);
+  const old = byStage.L5 ? unitGradeFor(present, byStage, bases, spans, w) : null;
+  return old && (!top || old.score > top.score) ? old : top;
 }

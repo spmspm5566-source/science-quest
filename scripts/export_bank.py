@@ -190,6 +190,9 @@ def add_recite(questions):
         spec = importlib.util.spec_from_file_location("recite_" + f.stem, f)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        if not any(q["unit"] == mod.UNIT for q in questions):  # 這個單元的題庫還沒合併進來，背誦也先不放
+            print(f"{f.name}：題庫沒有單元 {mod.UNIT}，先略過")
+            continue
         n = 0
         for si, (head, sents) in enumerate(mod.SECTIONS, 1):
             for ti, sent in enumerate(sents, 1):
@@ -210,7 +213,7 @@ def add_recite(questions):
                         "concept": "", "stem": vs, "stem_images": [], "group_id": "", "group_text": head, "group_images": [],
                         "options": [], "answer": ans, "tolerance": 0.0, "explanation": full if multi else "", "explanation_images": [],
                         "explanation_source": "", "dup_group": f"{sid}~{vi}" if multi else sid, "auto_paper": True, "difficulty": "",
-                        "source_type": "自編", "source_name": getattr(mod, "SOURCE", "學習單"), "year": "", "adapted": False,
+                        "source_type": getattr(mod, "SOURCE_TYPE", "自編"), "source_name": getattr(mod, "SOURCE", "學習單"), "year": "", "adapted": False,
                         "note": "L0 背誦", "status": "PUBLISHED", "concepts": []})
         counts[mod.UNIT] = n
         print(f"{mod.UNIT} L0 背誦：背誦頁 {n} 格、題庫 {sum(1 for q in questions if q['unit'] == mod.UNIT and q['stage'] == 'L0')} 格（{f.name}）")
@@ -256,6 +259,15 @@ def apply_curriculum(questions):
             q["types"] = q["types"] + ["舊課綱"]
         q["note"] = (q["note"] + "；" if q["note"] else "") + "舊課綱：" + why
     print(f"課綱標記：舊課綱 {len(kg.OLD)} 題改 L5、改名詞 {len(kg.PATCH)} 題、換詳解 {len(kg.EXPL)} 題")
+
+
+def load_g9a(name="三上畫面修正"):
+    """三上、二下學生畫面修正（工具/三上畫面修正.py、二下畫面修正.py）：詞卡干擾詞、圖片代號、個別排版"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("g9a", ROOT / f"工具/{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 def _load_ul():
@@ -325,8 +337,12 @@ def main():
         })
 
     apply_curriculum(questions)
+    g9a = load_g9a()
+    g9a.apply(questions, SRC.parent / "images")
+    load_g9a("二下畫面修正").apply(questions, SRC.parent / "images")
     for q in questions:
         underline_q(q)
+    g9a.finish(questions)
     add_ai(questions)
     add_local(questions, {c["code"] for c in concepts_list(wb)})
     recite = add_recite(questions)
@@ -339,6 +355,10 @@ def main():
         have = sorted({q["stage"] for q in questions if q["unit"] == code})
         for i, st in enumerate(have):
             d = stage_rows.get((u["name"], st), {})
+            if st == "L0" and not d:  # 整個單元都不開放時，背誦關也跟著不開放
+                rs = [r for (n, _), r in stage_rows.items() if n == u["name"]]
+                if rs and all(s(r.get("開放", "")) == "否" for r in rs):
+                    d = {"開放": "否"}
             unit_stages.append({"org_id": None, "unit": code, "stage": st, "ord": i + 1,
                                 "pass_score": int(d["及格分數"]) if d and s(d.get("及格分數", "")) else None,
                                 "per_paper": int(d["每卷題數"]) if d and s(d.get("每卷題數", "")) else None,
@@ -350,7 +370,7 @@ def main():
             r["per_paper"] = r["per_paper"] or (25 if recite.get(r["unit"], 0) / 2 > 20 else 20)
     # 大單元複習：排在最後一個成員單元後面
     for u in units.values():
-        u.update(kind="lesson", subject="地科" if u["code"].startswith("07") else "理化")
+        u.update(kind="lesson", subject="地科" if u["code"].startswith(("05", "06", "07", "10", "11")) else "理化")
     review_members = []
     order = list(units)
     for r in REVIEW_UNITS:

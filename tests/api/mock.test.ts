@@ -12,7 +12,7 @@ describe.skipIf(!hasData)('假資料伺服器', () => {
     expect(s1.ok).toBe(true);
     expect((s1 as any).data.units.length).toBeGreaterThan(0);
     const d = await m.api(m.TEACHER, { action: 'dashboard', args: { view: '原班|303', unit: '0401' } });
-    expect((d as any).data.pendingCoop.length).toBe(1);
+    expect((d as any).data.pendingCoop.length).toBe(2);   // s2 概念理解、s5 基礎概念都低於 60 分
     expect((await m.api('new@' + m.DOMAIN, { action: 'init' }) as any).data.bind).toBeTruthy();
     expect(m.imageFile('../secret.txt')).toBe(null);   // 只能讀圖片資料夾
   }, 120_000);

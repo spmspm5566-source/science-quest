@@ -40,7 +40,7 @@ export function Papers() {
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
         {d.prepModes.map((p: any) => (
           <div key={p.stage} className="rounded-xl border border-line p-3">
-            <b>{stageName(p.stage)}</b>
+            <b>{stageName(p.stage)}</b>{p.practiceOnly && <div className="text-xs text-amber-800">題目較少，切到挑戰中也只練習、不記分</div>}
             <div className="mt-2 grid grid-cols-2 gap-1">
               {['練習中', '挑戰中'].map(m => (
                 <button key={m} type="button" onClick={() => p.mode !== m && mode(p.stage, m)}
@@ -64,7 +64,7 @@ export function Papers() {
           <tr key={p.stage}>
             <td>{stageName(p.stage)}</td><td>{p.pool}</td>
             <td>{p.exists ? <>已建立<br /><span className="text-xs text-muted">{p.builder}・{fmtTime(p.time)}</span></> : <span className="text-muted">尚未建立</span>}</td>
-            <td><Btn small kind="ghost" onClick={() => rebuild(p.stage, p.exists)}>{p.exists ? '重新組卷' : '立即組卷'}</Btn></td>
+            <td>{p.practiceOnly ? <span className="text-sm text-muted">只練習、不記分，不用共同卷</span> : <Btn small kind="ghost" onClick={() => rebuild(p.stage, p.exists)}>{p.exists ? '重新組卷' : '立即組卷'}</Btn>}</td>
           </tr>
         ))}</tbody>
       </table></div>

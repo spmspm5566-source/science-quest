@@ -10,6 +10,7 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const KIND_LABEL: Record<string, string> = { practice: '重複練習', wrong: '錯題加強', review: '綜合複習', prep: '練習時間（不計分、不影響過關）' };
 const KIND_NOTE: Record<string, string> = {
   prep: '現在是老師開放的「練習中」：這份卷不計分、不影響過關，也不算闖關次數；題目不會和正式挑戰的共同卷重複。',
+  only: '這個單元的高層次題目比較少，只提供練習：不記分、不影響過關和平時成績，可以一直練習。',
   wrong: '錯題加強：出你還沒消除的錯題和同觀念的類題。錯題要「答對原題」又「答對一題同觀念的類題」才會移除。',
   practice: '重複練習：不會改變過關狀態，成績會列入紀錄。',
   review: '綜合複習：只出你已過關階段的題目，錯題多的單元會多出幾題；答錯的會列入各單元的錯題加強。',
@@ -68,9 +69,9 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
           <b className="text-lg">{paper.unitName}・{stageName(paper.stage)}</b>
           <span className="text-muted">{paper.practice ? KIND_LABEL[paper.kind] || '練習' : `第 ${paper.attemptNo} 次作答${paper.kind === 'A' ? '（全班共同卷）' : ''}`}</span>
         </div>
-        {paper.cloze ? <Muted className="mt-1">背誦考試：共 {total} 格，每格 {total ? Math.round(100 / total) : 0} 分，錯一格扣 {total ? Math.round(100 / total) : 0} 分；{paper.passScore} 分及格。{paper.practice ? '已經及格了，這次是練習、不改成績。' : paper.attemptNo > 1 ? '這次是補考：及格最高採計 ' + paper.passScore + ' 分。' : '沒及格要補考，補考及格最高採計 ' + paper.passScore + ' 分。'}灰色字是已經給你的答案，只要填空格。</Muted>
-          : paper.practice ? <Muted className="mt-1">{KIND_NOTE[paper.kind]}</Muted>
-          : <Muted className="mt-1">及格 {paper.passScore} 分。{paper.canReveal ? '第 1 次作答可以看答案，但看過答案的題目不計分。' : '重新作答只能看提示（看過提示的題目不計分）。'}
+        {paper.cloze ? <Muted className="mt-1">背誦考試：共 {total} 格，每格 {total ? Math.round(100 / total) : 0} 分，錯一格扣 {total ? Math.round(100 / total) : 0} 分；{paper.passScore} 分及格。{paper.practice ? '已經及格了，這次是練習、不改成績。' : paper.attemptNo > 1 ? '這次是補考：及格最高採計 ' + paper.passScore + ' 分。' : '沒及格要補考，補考及格最高採計 ' + paper.passScore + ' 分。'}{!paper.practice && `低於 ${paper.coopBelow} 分要先經組長或老師確認才能補考。`}灰色字是已經給你的答案，只要填空格。</Muted>
+          : paper.practice ? <Muted className="mt-1">{KIND_NOTE[paper.practiceOnly ? 'only' : paper.kind]}</Muted>
+          : <Muted className="mt-1">及格 {paper.passScore} 分。{`低於 ${paper.coopBelow} 分要先共學，經${paper.eighth ? '' : '組長或'}老師確認才能再作答，請認真作答、不要亂猜。`}{paper.canReveal ? '第 1 次作答可以看答案，但看過答案的題目不計分。' : '重新作答只能看提示（看過提示的題目不計分）。'}
             {paper.failsBefore > 0 && !paper.eighth && ' 這一關已經有沒過的紀錄，這次再沒過就要先進行小組共學。'}</Muted>}
       </Card>
       {paper.cloze ? <Card><ClozeSheet groups={paper.cloze} ans={ans} set={set} /></Card> : <Card>
@@ -293,8 +294,9 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
   return <>
     <Card>
       <div className="text-muted">{r.unit === '綜合複習' ? '綜合複習' : stageName(r.stage)}・{r.practice ? KIND_LABEL[r.kind] || '練習' : `第 ${r.attemptNo} 次作答`}</div>
-      <div className={cx('text-6xl font-extrabold', r.passed ? 'text-st-pass' : 'text-bad')}>{r.score}<span className="text-2xl"> 分</span></div>
-      <div className="text-muted">答對 {r.correct} / {r.total} {w}・及格 {r.pass} 分{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
+      {r.practiceOnly ? <div className="text-4xl font-extrabold text-brand">答對 {r.correct} / {r.total} 題</div>
+        : <div className={cx('text-6xl font-extrabold', r.passed ? 'text-st-pass' : 'text-bad')}>{r.score}<span className="text-2xl"> 分</span></div>}
+      <div className="text-muted">{r.practiceOnly ? '只練習、不記分' : `答對 ${r.correct} / ${r.total} ${w}`}{r.practiceOnly ? '' : `・及格 ${r.pass} 分`}{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
       {r.counted && <p className="mt-1">這一關採計 <b>{r.counted.score}</b> 分{r.counted.passed ? '' : '（暫定）'}{r.counted.rule ? <span className="text-sm text-muted">（{r.counted.rule}）</span> : null}</p>}
       <p className="mt-3 rounded-xl bg-slate-50 p-3 leading-relaxed">{r.message}</p>
       <div className="mt-3 flex flex-wrap gap-2">

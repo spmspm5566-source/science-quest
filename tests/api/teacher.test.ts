@@ -47,8 +47,8 @@ describe.skipIf(!hasData)('老師端 API（真實題庫）', () => {
 
   it('組卷、練習中／挑戰中', async () => {
     const b = await t.ok(TEACHER, 'buildPapers', { unit: '0401' });
-    expect(b.built).toBe(5);
-    expect((await t.ok(TEACHER, 'buildPapers', { unit: '0401' })).kept).toBe(5);
+    expect(b.built).toBe(4);
+    expect((await t.ok(TEACHER, 'buildPapers', { unit: '0401' })).kept).toBe(4);
     expect((await t.ok(TEACHER, 'rebuildPaper', { unit: '0401', stage: 'L1' })).length).toBe(10);
     await t.ok(TEACHER, 'setPrepMode', { cls: '303', unit: '0401', stage: 'L3', mode: '練習中' });
     const p = await t.ok(S(1), 'start', { unit: '0401', stage: 'L3' });   // 還沒解鎖也可以練習
@@ -62,7 +62,7 @@ describe.skipIf(!hasData)('老師端 API（真實題庫）', () => {
   it('闖關進度、待共學、老師確認共學、題目分析、個別學生', async () => {
     await t.play(S(1), '0401', 'L1', true);
     await t.play(S(2), '0401', 'L1', true);
-    await t.play(S(2), '0401', 'L2', false);
+    await t.play(S(2), '0401', 'L2', 6);
     await t.play(S(2), '0401', 'L2', false);
     const d = await t.ok(TEACHER, 'dashboard', { view: '原班|303', unit: '0401' });
     expect(d.progress.length).toBe(3);

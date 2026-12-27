@@ -31,13 +31,18 @@ describe.skipIf(!has)('真實題庫', () => {
       if (q.form === 'numeric') expect(Number.isNaN(Number(q.answer))).toBe(false);
     }
   });
-  it('選項遺失的單選題不出（8-0604H-129-3）', () => {
-    expect(autoOK(raw.find(q => q.id === '8-0604H-129-3'))).toBe(false);
+  it('原本選項遺失的 8-0604H-129-3 已補齊四個選項，可以出題', () => {
+    const q = raw.find(x => x.id === '8-0604H-129-3')!;
+    expect(q.options.length).toBe(4);
+    expect(autoOK(q)).toBe(true);
   });
-  it('實驗關：題數夠的單元才有 L4', () => {
-    const l4 = [...new Set(bank.filter(q => q.stage === 'L4').map(q => q.unit))];
+  it('預設沒有 L4，實驗題留在原本的關卡；設定打開時題數夠的單元才有 L4', () => {
+    expect(bank.some(q => q.stage === 'L4')).toBe(false);
+    expect(bank.every(q => q.stage === q.stage0)).toBe(true);
+    const on = prepareBank(raw, { wordBank: true, expStage: true, expMin: 5 });
+    const l4 = [...new Set(on.filter(q => q.stage === 'L4').map(q => q.unit))];
     expect(l4.length).toBeGreaterThan(0);
-    for (const u of l4) expect(pool(bank, u, 'L4').length).toBeGreaterThanOrEqual(5);
+    for (const u of l4) expect(pool(on, u, 'L4').length).toBeGreaterThanOrEqual(5);
     expect(l4).not.toContain('8-0601');
     expect(l4).not.toContain('8-0605');
   });
@@ -45,7 +50,7 @@ describe.skipIf(!has)('真實題庫', () => {
     for (const q of bank.filter(x => x.form === 'word_bank')) {
       const c = wordChips(q, bank);
       for (const a of q.wordAnswers!) expect(c).toContain(a);
-      expect(c.length).toBeGreaterThan(q.wordAnswers!.length);
+      expect(c.length).toBeGreaterThan(new Set(q.wordAnswers).size);
     }
   });
   it('可自動組卷題數', () => {
