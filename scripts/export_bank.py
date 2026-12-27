@@ -261,6 +261,29 @@ def apply_curriculum(questions):
     print(f"課綱標記：舊課綱 {len(kg.OLD)} 題改 L5、改名詞 {len(kg.PATCH)} 題、換詳解 {len(kg.EXPL)} 題")
 
 
+def apply_similar(questions):
+    """工具/同類題分組.txt：在題目備註加「同類題：組名」，組卷時同一份卷只出一題（老師 2026-12-28）"""
+    f = Path(__file__).resolve().parents[2] / "工具" / "同類題分組.txt"
+    if not f.exists():
+        return
+    by, unit, n = {q["id"]: q for q in questions}, "", 0
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        if ":" not in line:
+            unit = line.split()[0]
+            continue
+        name, ids = line.split(":", 1)
+        for i in ids.split():
+            q = by.get(i)
+            if not q or q["unit"] != unit or "同類題：" in q["note"]:
+                print("同類題分組略過", unit, name, i)
+                continue
+            q["note"] = "；".join(x for x in (q["note"], "同類題：" + name) if x)
+            n += 1
+    print("同類題標記", n)
+
+
 def load_g9a(name="三上畫面修正"):
     """三上、二下學生畫面修正（工具/三上畫面修正.py、二下畫面修正.py）：詞卡干擾詞、圖片代號、個別排版"""
     import importlib.util
@@ -346,6 +369,7 @@ def main():
     add_ai(questions)
     add_local(questions, {c["code"] for c in concepts_list(wb)})
     recite = add_recite(questions)
+    apply_similar(questions)
 
     # 闖關設定：只有特別設定（例如舊綱題不開放）的單元會有列；其餘依題庫自動產生
     stage_rows = {(s(d["單元"]), STAGE[s(d["關卡"])]): d for d in rows(wb["闖關設定"])}
