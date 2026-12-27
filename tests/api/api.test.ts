@@ -163,6 +163,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     const wrongAns = await answersFor(p.attemptId, false);
     for (const id of Object.keys(ans).slice(0, 3)) ans[id] = wrongAns[id];   // 錯 3 題＋看提示 1 題 → 最多 60 分
     r = await ok(s2, 'submit', { attemptId: p.attemptId, answers: ans, mode: '獨立完成' });
+    for (const w of r.wrong) expect(p.items[w.no - 1].qid).toBe(w.qid);   // 結果頁的題號＝考卷上的題號
     expect(r.wrong.find((x: any) => x.qid === p.items[0].qid).yourAnswer).toMatch(/看過提示/);   // 看了提示的題目不計分
     expect(r.status).toBe('待共學');
     expect(await err(s2, 'start', { unit: '0401', stage: 'L2' })).toMatch(/共學/);
@@ -230,6 +231,8 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     expect(r1.status).toBe('可再作答');
     expect(r1.counted.score).toBe(64);
     expect(r1.wrong[0].stem).toMatch(/（　　）/);
+    const shown = p1.cloze.flatMap((g: any) => g.parts.filter((x: any) => x.qid).map((x: any) => x.qid));   // 結果頁的格號＝考卷上的格號
+    for (const w of r1.wrong) expect(shown[w.no - 1]).toBe(w.qid);
 
     // 補考：上次錯的 9 格都會出（最多一半 12 格）；60 分以上沒及格不用共學，低於 60 分要老師或組長確認
     const p2 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });

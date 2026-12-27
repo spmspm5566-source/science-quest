@@ -487,6 +487,8 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const practice = isPractice(kind), rev = kind === 'review', prep = kind === 'prep';
   const bank = bankWith(req, act), perms = act.option_orders || {}, revealed: string[] = act.revealed || [];
   const ids: string[] = act.question_ids;
+  // 作答時看到的題號（背誦＝第幾格，照學習單順序），結果頁用同一個號碼
+  const seen = stage === RECITE ? clozeGroups(ids, bank, pool(req.bank.bank, unit, RECITE), perms).flatMap(g => g.parts.flatMap(p => ('qid' in p ? [p.qid] : []))) : ids;
   const show = canSeeAnswer(act);
   let correct = 0;
   const items: Row[] = [], wrong: Row[] = [], imgNames: string[] = [];
@@ -503,7 +505,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
     if (!ok) {
       const m = g.misconception ? req.bank.mis[g.misconception] : null;
       wrong.push({
-        qid: id, stem: q.form === 'cloze' ? clozeStem(q, perms[id]) : q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
+        no: seen.indexOf(id) + 1, qid: id, stem: q.form === 'cloze' ? clozeStem(q, perms[id]) : q.stem, src: srcLabel(q), groupText: q.groupText, revealed: isRev,
         yourAnswer: isRev ? (show ? '（看過答案，此題不計分）' : '（看過提示，此題不計分）' + (g.given ? '你的答案：' + g.givenText : '')) : g.givenText,
         rightAnswer: g.rightText, concept: req.conceptName(q.concept), from: fromOf(req, q),
         misconception: g.misconception ? { code: g.misconception, name: m?.name || g.misconception, idea: m?.student_idea || '', correct: m?.correct_idea || '' } : null,
@@ -514,6 +516,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
       imgNames.push(...q.stemImages, ...q.groupImages, ...(q.form === 'single' ? q.options.flatMap(o => o.images) : []));
     }
   }
+  wrong.sort((x, y) => x.no - y.no);
   const total = ids.length, score = total ? Math.round(correct / total * 100) : 0;
   const pass = req.passScore(unit, stage), passed = score >= pass;
   const h = await History.load(req, s.key, false);

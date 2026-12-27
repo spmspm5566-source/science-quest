@@ -290,13 +290,13 @@ function ResultOptions({ w, images }: { w: SubmitResult['wrong'][number]; images
 
 export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => void; onAgain: () => void }) {
   const again = r.kind !== 'review' && (r.practice || r.status === '可再作答' || r.status === '待獨立作答');
-  const w = r.stage === 'L0' ? '格' : '題';
+  const unitWord = r.stage === 'L0' ? '格' : '題';
   return <>
     <Card>
       <div className="text-muted">{r.unit === '綜合複習' ? '綜合複習' : stageName(r.stage)}・{r.practice ? KIND_LABEL[r.kind] || '練習' : `第 ${r.attemptNo} 次作答`}</div>
       {r.practiceOnly ? <div className="text-4xl font-extrabold text-brand">答對 {r.correct} / {r.total} 題</div>
         : <div className={cx('text-6xl font-extrabold', r.passed ? 'text-st-pass' : 'text-bad')}>{r.score}<span className="text-2xl"> 分</span></div>}
-      <div className="text-muted">{r.practiceOnly ? '只練習、不記分' : `答對 ${r.correct} / ${r.total} ${w}`}{r.practiceOnly ? '' : `・及格 ${r.pass} 分`}{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
+      <div className="text-muted">{r.practiceOnly ? '只練習、不記分' : `答對 ${r.correct} / ${r.total} ${unitWord}`}{r.practiceOnly ? '' : `・及格 ${r.pass} 分`}{r.status && !r.practice ? '・目前狀態：' + r.status : ''}</div>
       {r.counted && <p className="mt-1">這一關採計 <b>{r.counted.score}</b> 分{r.counted.passed ? '' : '（暫定）'}{r.counted.rule ? <span className="text-sm text-muted">（{r.counted.rule}）</span> : null}</p>}
       <p className="mt-3 rounded-xl bg-slate-50 p-3 leading-relaxed">{r.message}</p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -307,7 +307,12 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
     {r.wrong.length > 0 && (
       <Card title={r.stage === 'L0' ? `寫錯或沒寫的格子（${r.wrong.length} 格），補考前回「背誦內容」再背一次` : `需要再想一想的題目（${r.wrong.length} 題）`}>
         {r.wrong.map(w => (
-          <div key={w.qid} className="my-3 rounded-r-xl border-l-4 border-bad bg-red-50/40 px-3 py-2 leading-relaxed">
+          <div key={w.qid} className="my-6 overflow-hidden rounded-xl border-2 border-red-200 leading-relaxed first:mt-3 last:mb-1">
+            {!!w.no && <div className="flex flex-wrap items-center gap-x-2 border-b-2 border-red-200 bg-red-100 px-3 py-2">
+              <b className="text-lg text-bad">第 {w.no} {unitWord}</b>
+              <span className="text-sm text-muted">{w.revealed ? '看過答案或提示，不計分' : w.yourAnswer === '（未作答）' ? '沒有作答' : '答錯'}</span>
+            </div>}
+            <div className="bg-red-50/40 px-3 py-2.5">
             {(w.groupText || w.groupImgs?.length) ? <div className="stem mb-2 rounded-lg bg-indigo-50 px-2 py-1 text-[15px]"><Rich text={w.groupText} /><Imgs names={w.groupImgs} map={r.images} className="mt-1" /></div> : null}
             <div className="stem">{w.src && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-xs font-bold text-amber-800">{w.src}</span>}<Rich text={w.stem} /></div>
             <Imgs names={w.stemImgs} map={r.images} className="mt-1" />
@@ -325,6 +330,7 @@ export function Result({ r, onBack, onAgain }: { r: SubmitResult; onBack: () => 
             {w.concept && <Muted>觀念：{w.concept}{w.from && `（出自 ${w.from}，可以回這一節看觀念）`}</Muted>}
             <Figs urls={w.figs} />
             {r.attemptId && !w.revealed && w.yourAnswer !== '（未作答）' && <DisputeBtn attemptId={r.attemptId} qid={w.qid} stem={w.stem} rightAnswer={w.rightAnswer} />}
+            </div>
           </div>
         ))}
       </Card>
