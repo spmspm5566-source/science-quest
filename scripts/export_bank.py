@@ -180,6 +180,30 @@ def add_local(questions, concept_codes):
     print(f"府城情境題：{len(mod.ITEMS)} 題")
 
 
+def add_extra(questions, concept_codes):
+    """題目少的關補的自編題（2026-12-28 老師已審）：工具/補題_*.py 的 ITEMS，正解寫第一個，選項順序用題號當種子打亂（和審題頁相同）。"""
+    import runpy
+    have, units, n = {q["id"] for q in questions}, {q["unit"] for q in questions}, 0
+    for f in sorted((ROOT / "工具").glob("補題_*.py")):
+        for qid, unit, stage, c, typ, diff, _kind, stem, opts, mis, expl in runpy.run_path(str(f))["ITEMS"]:
+            if len(set(opts)) != 4 or len(mis) != 3 or qid in have or unit not in units or f"{unit}-{c}" not in concept_codes:
+                raise ValueError(f"{f.name} {qid} 選項／迷思／ID／單元／觀念不對")
+            have.add(qid)
+            order = list(range(4))
+            random.Random(qid).shuffle(order)
+            q = {"id": qid, "unit": unit, "stage": stage, "form": "single", "types": [typ],
+                 "concept": f"{unit}-{c}", "stem": stem, "stem_images": [], "group_id": "", "group_text": "", "group_images": [],
+                 "options": [{"text": opts[i], "images": [], "misconception": mis[i - 1] if i else ""} for i in order],
+                 "answer": "ABCD"[order.index(0)], "tolerance": 0.0, "explanation": expl, "explanation_images": [],
+                 "explanation_source": "AI出題（老師已審）", "dup_group": "", "auto_paper": True, "difficulty": diff,
+                 "source_type": "AI出題", "source_name": "Claude", "year": "", "adapted": False,
+                 "note": "自編補題（老師已審）", "status": "PUBLISHED", "concepts": []}
+            underline_q(q)
+            questions.append(q)
+            n += 1
+    print(f"自編補題：{n} 題")
+
+
 def add_recite(questions):
     """L0 背誦（2026-12-16 老師決定）：工具/背誦_*.py 的學習單，每一格一題（form＝cloze）。
     題幹＝整句（{{答案}} 標出所有格子），答案＝這一格（| 分開可接受的寫法），同題群組＝同一句。"""
@@ -368,6 +392,7 @@ def main():
     g9a.finish(questions)
     add_ai(questions)
     add_local(questions, {c["code"] for c in concepts_list(wb)})
+    add_extra(questions, {c["code"] for c in concepts_list(wb)})
     recite = add_recite(questions)
     apply_similar(questions)
 
