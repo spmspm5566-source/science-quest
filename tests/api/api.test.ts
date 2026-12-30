@@ -212,7 +212,7 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     const sheet = await ok(s8, 'recite', { unit: '0702' });
     expect(sheet.blanks).toBe(60);
     expect(sheet.perPaper).toBe(25);   // 48 格的一半超過 20 → 25 格
-    expect(sheet.pass).toBe(70);
+    expect(sheet.pass).toBe(90);
     expect(sheet.sheet[0].head).toBe('一、晝夜交替');
 
     const p1 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
@@ -251,21 +251,21 @@ describe.skipIf(!has)('API 流程（真實題庫）', () => {
     const dl = await ok('teacher@' + DOMAIN, 'dashboard', { view: '原班|303', unit: '0702' });
     await ok('teacher@' + DOMAIN, 'teacherCoop', { gk: dl.pendingCoop.find((x: any) => x.stage === 'L0').gk, unit: '0702', stage: 'L0' });
 
-    // 再補考 96 分 → 及格，採計最高 70
+    // 再補考 96 分 → 及格，採計最高 90
     const p3 = await ok(s8, 'start', { unit: '0702', stage: 'L0' });
     const a3 = await answersFor(p3.attemptId, true);
     a3[Object.keys(a3)[0]] = '';
     const r3 = await ok(s8, 'submit', { attemptId: p3.attemptId, answers: a3, mode: '獨立完成' });
     expect(r3.score).toBe(96);
     expect(r3.status).toBe('已過關');
-    expect(r3.counted.score).toBe(70);
+    expect(r3.counted.score).toBe(90);
     u = (await ok(s8, 'init')).units.find((x: any) => x.unit === '0702');
     expect(u.stages[1].status).toBe('可作答');
 
     const g = await ok('teacher@' + DOMAIN, 'grades', { view: '原班|303' });
     expect(g.recites.map((x: any) => x.unit)).toEqual(['0702']);
     const row = g.rows.find((x: any) => x.seat === '8');
-    expect(row.cscores['0702']).toBe(70);
+    expect(row.cscores['0702']).toBe(90);
     expect(row.cdetail['0702']).toMatch(/補考/);
     // 稽核 CTRL-01：背誦格不混進綜合複習（只過了背誦 → 還沒有可複習的階段）
     expect(await err(s8, 'review', { units: ['0702'], stage: '全部', n: 10 })).toMatch(/還沒有已過關/);
