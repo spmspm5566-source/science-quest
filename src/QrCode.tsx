@@ -22,10 +22,11 @@ export function FirstLoginNote({ className = '' }: { className?: string }) {
   );
 }
 
-export function QrButton({ small, className }: { small?: boolean; className?: string }) {
+/** brief＝窄螢幕只顯示「QR」，學生端才不會擠掉姓名 */
+export function QrButton({ small, brief, className }: { small?: boolean; brief?: boolean; className?: string }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Btn small={small} aria-label="顯示登入 QR Code" kind="plain" className={className} onClick={() => setOpen(true)}>{small ? <>QR<span className="hidden sm:inline"> Code</span></> : '顯示登入 QR Code'}</Btn>
+    <Btn small={small} aria-label="顯示登入 QR Code" kind="plain" className={className} onClick={() => setOpen(true)}>{small ? <>QR<span className={brief ? 'hidden sm:inline' : ''}> Code</span></> : '顯示登入 QR Code'}</Btn>
     {open && createPortal(
       <Modal title="掃描 QR Code 登入" onClose={() => setOpen(false)} wide>
         <svg viewBox={`-4 -4 ${SIZE + 8} ${SIZE + 8}`} role="img" aria-label="自然科闖關登入網址 QR Code" shapeRendering="crispEdges"

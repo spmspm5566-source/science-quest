@@ -16,7 +16,7 @@ import { Disputes } from './Disputes.tsx';
 import { Monitor } from './Monitor.tsx';
 
 const TABS = [
-  ['progress', '闖關進度'], ['monitor', '課堂監看'], ['analysis', '題目分析'], ['disputes', '答案疑義'], ['period', '本節課'], ['roster', '名單分組'], ['papers', '組卷練習'],
+  ['progress', '闖關進度'], ['monitor', '課堂監看'], ['period', '本節課'], ['analysis', '題目分析'], ['disputes', '答案疑義'], ['roster', '名單分組'], ['papers', '組卷練習'],
   ['grades', '平時成績'], ['spectrum', '能力光譜'], ['history', '歷屆統計'], ['settings', '設定'],
 ] as const;
 type TabKey = (typeof TABS)[number][0];
