@@ -56,6 +56,7 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
     } catch (e) { toast(errMsg(e)); setBusy(false); }
   };
   const tryFinish = async () => {
+    (document.activeElement as HTMLElement | null)?.blur?.();   // 先收鍵盤，確認視窗才不會被遮住
     const left = total - done;
     if (left && !(await ask(`還有 ${left} ${paper.cloze ? '格' : '題'}沒作答，沒作答的算答錯。確定要交卷嗎？`, '交卷'))) return;
     if (paper.practice) { if (left || (await ask('確定要交卷嗎？', '交卷'))) submit(); }
@@ -69,7 +70,7 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
           <b className="text-lg">{paper.unitName}・{stageName(paper.stage)}</b>
           <span className="text-muted">{paper.practice ? KIND_LABEL[paper.kind] || '練習' : `第 ${paper.attemptNo} 次作答${paper.kind === 'A' ? '（全班共同卷）' : ''}`}</span>
         </div>
-        {paper.cloze ? <Muted className="mt-1">背誦考試：共 {total} 格，每格 {total ? Math.round(100 / total) : 0} 分，錯一格扣 {total ? Math.round(100 / total) : 0} 分；{paper.passScore} 分及格。{paper.practice ? '已經及格了，這次是練習、不改成績。' : paper.attemptNo > 1 ? '這次是補考：及格最高採計 ' + paper.passScore + ' 分。' : '沒及格要補考，補考及格最高採計 ' + paper.passScore + ' 分。'}{!paper.practice && `低於 ${paper.coopBelow} 分要先經組長或老師確認才能補考。`}灰色字是已經給你的答案，只要填空格。</Muted>
+        {paper.cloze ? <Muted className="mt-1">背誦考試：共 {total} 格，每格 {total ? Math.round(100 / total) : 0} 分，錯一格扣 {total ? Math.round(100 / total) : 0} 分；{paper.passScore} 分及格。{paper.practice ? '已經及格了，這次是練習、不改成績。' : paper.attemptNo > 1 ? '這次是補考：及格最高採計 ' + paper.passScore + ' 分。' : '沒及格要補考，補考及格最高採計 ' + paper.passScore + ' 分。'}{!paper.practice && `低於 ${paper.coopBelow} 分要先經組長或老師確認才能補考。`}灰色字是已經給你的答案；每個空格在句子下面點選答案，可以改選。</Muted>
           : paper.practice ? <Muted className="mt-1">{KIND_NOTE[paper.practiceOnly ? 'only' : paper.kind]}</Muted>
           : <Muted className="mt-1">及格 {paper.passScore} 分。{`低於 ${paper.coopBelow} 分要先共學，經${paper.eighth ? '' : '組長或'}老師確認才能再作答，請認真作答、不要亂猜。`}{paper.canReveal ? '第 1 次作答可以看答案，但看過答案的題目不計分。' : '重新作答只能看提示（看過提示的題目不計分）。'}
             {paper.failsBefore > 0 && !paper.eighth && ' 這一關已經有沒過的紀錄，這次再沒過就要先進行小組共學。'}</Muted>}
@@ -80,6 +81,8 @@ export function Quiz({ paper, onDone, onLeave }: { paper: Paper; onDone: (r: Sub
             revealed={revealed[it.qid]} canReveal={paper.canReveal} canHint={paper.canHint} onReveal={() => reveal(it)} />
         ))}
       </Card>}
+      {/* 題目最後固定放一個交卷鍵：下方作答列萬一沒出現（平板鍵盤），還是交得出去（2026-12-30 課堂回報） */}
+      <Btn className="w-full" disabled={busy} onClick={tryFinish}>寫完了，交卷</Btn>
 
       <div className="kb-hide safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 px-4 pt-3 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
@@ -201,31 +204,54 @@ function WordBank({ it, value, onChange }: { it: PaperItem; value: unknown; onCh
   </>;
 }
 
-/** 背誦考試：照學習單句子呈現，抽到的格子是輸入框，其他格子直接顯示答案（灰色） */
+/**
+ * 背誦考試：照學習單句子呈現，沒抽到的格子直接顯示答案（灰色）。
+ * 抽到的格子點選作答（老師 2026-12-30）：選項排在句子下面，點了就填進句子；沒有設計選項的單元維持打字。
+ */
 function ClozeSheet({ groups, ans, set }: { groups: ClozeGroup[]; ans: Record<string, unknown>; set: (qid: string, v: unknown) => void }) {
   let head = '', no = 0;
   return <>{groups.map(g => {
     const showHead = g.head !== head; head = g.head;
+    const picks: { no: number; qid: string; choices: string[] }[] = [];
     return (
-      <div key={g.sid}>
+      <div key={g.sid} className="mb-3 border-b border-line pb-3 last:mb-0 last:border-0 last:pb-0">
         {showHead && <h3 className="mb-2 mt-4 font-bold text-brand first:mt-0">{g.head}</h3>}
-        <div className="mb-3 flex gap-1.5"><b className="stem flex-none leading-[2.6] text-slate-500">{g.no}.</b><p className="stem min-w-0 flex-1 leading-[2.6]">
+        <div className="flex gap-1.5"><b className="stem flex-none leading-[2.4] text-slate-500">{g.no}.</b><p className="stem min-w-0 flex-1 leading-[2.4]">
           {g.parts.map((p, i) => {
             if ('t' in p) return <span key={i}>{p.t}</span>;
             if ('fig' in p) return <ClozeFig key={i} spec={p.fig} />;
             if ('a' in p) return <span key={i} className="mx-0.5 text-slate-500 underline decoration-slate-300 underline-offset-4">{p.a}</span>;
             no++;
             const v = String(ans[p.qid] ?? '');
+            if (p.choices) picks.push({ no, qid: p.qid, choices: p.choices });
             return (
               <span key={i} className="mx-1 inline-flex items-baseline gap-0.5 whitespace-nowrap">
                 <span className="text-xs font-bold text-brand">{no}</span>
-                <input value={v} onChange={e => set(p.qid, e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false}
-                  style={{ width: Math.max(3.5, [...v].length + 1.5) + 'em' }}
-                  className="rounded-md border-b-[3px] border-st-ready bg-blue-50 px-1.5 py-0.5 text-center font-bold text-brand outline-none focus:outline focus:outline-[3px] focus:outline-amber-400" />
+                {p.choices ? (
+                  <span className="inline-block min-w-[3.5em] rounded-md border-b-[3px] border-st-ready bg-blue-50 px-1.5 text-center font-bold leading-[1.75] text-brand">{v || '\u3000'}</span>
+                ) : (
+                  <input value={v} onChange={e => set(p.qid, e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false}
+                    style={{ width: Math.max(3.5, [...v].length + 1.5) + 'em' }}
+                    className="rounded-md border-b-[3px] border-st-ready bg-blue-50 px-1.5 py-0.5 text-center font-bold text-brand outline-none focus:outline focus:outline-[3px] focus:outline-amber-400" />
+                )}
               </span>
             );
           })}
         </p></div>
+        {picks.map(x => (
+          <div key={x.qid} role="radiogroup" aria-label={`第 ${x.no} 格`} className="mt-2 flex items-start gap-2 pl-5">
+            <span className="mt-2.5 w-6 flex-none text-right text-sm font-bold text-brand">{x.no}</span>
+            <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+              {x.choices.map(o => {
+                const on = ans[x.qid] === o;
+                return (
+                  <button key={o} type="button" role="radio" aria-checked={on} onClick={() => set(x.qid, o)}
+                    className={cx('min-h-11 min-w-14 rounded-xl border-2 px-3.5 text-[17px]', on ? 'border-brand bg-brand font-bold text-white' : 'border-line bg-white')}>{o}</button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     );
   })}</>;

@@ -155,38 +155,51 @@ const isTextField = (el: EventTarget | null) => el instanceof HTMLTextAreaElemen
 
 /**
  * 手機、平板打字時（2026-12-17 老師回報：填空時螢幕鍵盤把格子遮住）：
- * 文字框取得焦點＝鍵盤打開 → <html> 加 kb-open（隱藏底部作答列、頂部不固定，見 index.css），
- * 再把格子捲到「鍵盤上方可見區」的中間（iOS 鍵盤只縮小 visualViewport，所以用它來算）。
+ * 鍵盤打開 → <html> 加 kb-open（隱藏底部作答列、頂部不固定，見 index.css），
+ * 再把格子捲到「鍵盤上方可見區」（iOS 鍵盤只縮小 visualViewport，所以用它來算）。
+ * 2026-12-30 課堂回報後改：
+ * ・鍵盤有沒有打開看「可見高度少了多少」，不看游標：iPad 收起鍵盤後游標可能還在格子裡，交卷鍵會一直不出來。
+ * ・每次點進格子最多捲一次：捲動會讓網址列伸縮、又觸發 resize，以前每次都再捲，畫面就來回跳個不停。
  */
+const KB_MIN = 150;   // 可見高度少這麼多才算鍵盤打開（網址列伸縮約 50～100）
 function useKeyboardFit() {
   useEffect(() => {
     if (!window.matchMedia('(pointer: coarse)').matches) return;
-    const root = document.documentElement;
-    let off = 0, fit = 0;
-    const center = (el: Element) => {
-      const vv = window.visualViewport, r = el.getBoundingClientRect();
-      const top = vv ? vv.offsetTop : 0, h = vv ? vv.height : window.innerHeight;
-      const dy = r.top - top - (h - r.height) / 2;
-      if (Math.abs(dy) > 8) window.scrollBy(0, dy);
+    const root = document.documentElement, vv = window.visualViewport;
+    let full = 0, width = 0, fit = 0, sync = 0;
+    let target: Element | null = null;   // 剛點進去、還沒捲過的格子
+    const isOpen = () => {
+      if (!vv) return false;
+      const h = vv.height * vv.scale;   // 放大畫面時換算回原本的高度
+      if (window.innerWidth !== width) { width = window.innerWidth; full = 0; }   // 轉向：重新記
+      full = Math.max(full, h, window.innerHeight, root.clientHeight);
+      return isTextField(document.activeElement) && full - h > KB_MIN;
     };
+    const update = () => {
+      const open = isOpen();
+      root.classList.toggle('kb-open', open);
+      if (!open || !target) return;
+      const r = target.getBoundingClientRect(), top = vv!.offsetTop, h = vv!.height;
+      target = null;
+      if (r.top < top + 60 || r.bottom > top + h - 60) window.scrollBy(0, r.top - top - (h - r.height) / 2);
+    };
+    const later = (ms: number) => { clearTimeout(sync); sync = window.setTimeout(update, ms); };
     const onIn = (e: FocusEvent) => {
       if (!isTextField(e.target)) return;
-      clearTimeout(off); clearTimeout(fit);
-      root.classList.add('kb-open');
-      fit = window.setTimeout(() => center(e.target as Element), 350);   // 等鍵盤動畫
+      target = e.target as Element;
+      clearTimeout(fit); fit = window.setTimeout(update, 350);   // 等鍵盤動畫
     };
-    const onOut = () => {
-      clearTimeout(off);
-      off = window.setTimeout(() => { if (!isTextField(document.activeElement)) root.classList.remove('kb-open'); }, 150);
-    };
-    const onResize = () => { if (root.classList.contains('kb-open') && isTextField(document.activeElement)) center(document.activeElement!); };
+    const onOut = () => { target = null; later(150); };
+    const onResize = () => later(100);
+    isOpen();   // 先記下沒有鍵盤時的高度
     document.addEventListener('focusin', onIn);
     document.addEventListener('focusout', onOut);
-    window.visualViewport?.addEventListener('resize', onResize);
+    vv?.addEventListener('resize', onResize);
     return () => {
+      clearTimeout(fit); clearTimeout(sync);
       document.removeEventListener('focusin', onIn);
       document.removeEventListener('focusout', onOut);
-      window.visualViewport?.removeEventListener('resize', onResize);
+      vv?.removeEventListener('resize', onResize);
       root.classList.remove('kb-open');
     };
   }, []);

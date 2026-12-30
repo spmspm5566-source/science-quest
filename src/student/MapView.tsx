@@ -72,7 +72,7 @@ function UnitCard({ u, init, onStart, onRecite }: { u: UnitInfo; init: InitData;
   );
   return (
     <Card title={<>{u.name}{u.done === true && <span className="ml-2 text-sm font-normal text-st-pass">✓ 老師已上完</span>}{u.done === false && <span className="ml-2 text-sm font-normal text-muted">（課前自學：在家只能做前兩關）</span>}</>}>
-      <Muted className="mb-3">闖關順序：{u.stages.some(s => s.stage === 'L0') && '背誦（先看「背誦內容」背熟，再考填充；成績算平時成績）→ '}{u.stages.filter(s => s.stage !== 'L0').map(s => stageName(s.stage) + (s.practiceOnly ? '（題目較少，只練習、不記分）' : '')).join(' → ')}。每一關達到及格分數並「獨立完成」才算過關；{`低於 ${init.coopBelow} 分要先共學，經${init.eighthSkip ? '' : '組長或'}老師確認才能再挑戰；`}已過關的關卡可以重複練習、錯題加強。</Muted>
+      <Muted className="mb-3">闖關順序：{u.stages.some(s => s.stage === 'L0') && '背誦（先看「背誦內容」背熟，再考試；成績算平時成績）→ '}{u.stages.filter(s => s.stage !== 'L0').map(s => stageName(s.stage) + (s.practiceOnly ? '（題目較少，只練習、不記分）' : '')).join(' → ')}。每一關達到及格分數並「獨立完成」才算過關；{`低於 ${init.coopBelow} 分要先共學，經${init.eighthSkip ? '' : '組長或'}老師確認才能再挑戰；`}已過關的關卡可以重複練習、錯題加強。</Muted>
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {u.stages.map(s => <Tile key={s.stage} unit={u.unit} s={s} eighthSkip={!!init.eighthSkip} onStart={onStart} onRecite={onRecite} />)}
       </div>

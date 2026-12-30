@@ -38,7 +38,7 @@ export interface Paper {
   /** L0 背誦：依句子分組，{ qid }＝要填的格子、{ a }＝沒抽到、直接顯示的答案 */
   cloze?: ClozeGroup[];
 }
-export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string } | { a: string } | { fig: string })[] }
+export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string; choices?: string[] } | { a: string } | { fig: string })[] }
 export interface ReciteData { unit: string; unitName: string; blanks: number; perPaper: number; pass: number; sheet: { head: string; no: number; parts: ({ t: string } | { a: string } | { fig: string })[] }[] }
 export interface Mis { code: string; name: string; idea: string; correct: string }
 export interface SubmitResult {

@@ -1,6 +1,6 @@
 // L0 背誦（2026-12-16）：格子拆解、答案比對、抽格、採計規則
 import { describe, expect, it } from 'vitest';
-import { type Question, ST, clozeAnswers, clozeCorrect, clozeFigPerm, clozeGroups, clozePaper, clozeParts, clozePlain, clozeStem, nextStatus, normAns, reciteGrade, reciteSheet } from '../../supabase/functions/_shared/core/index.ts';
+import { type Question, ST, clozeAnswers, clozeChoices, clozeCorrect, clozeFigPerm, clozeGroups, clozePaper, clozeParts, clozePlain, clozeStem, nextStatus, normAns, reciteGrade, reciteSheet } from '../../supabase/functions/_shared/core/index.ts';
 
 const SENT = '地球依{{逆}}時鐘方向自轉，由{{西向東|西往東}}自轉，日月星辰{{東}}升{{西}}落。';
 const mk = (id: string, stem: string, answer: string, dup: string): Question => ({
@@ -45,7 +45,7 @@ describe('L0 背誦', () => {
   it('作答頁：沒抽到的格子直接給答案', () => {
     const byId = Object.fromEntries(qs.map(q => [q.id, q]));
     const [g] = clozeGroups(['0702-B101-2'], byId, qs);
-    expect(g.parts.filter(p => 'qid' in p)).toEqual([{ qid: '0702-B101-2' }]);
+    expect(g.parts.filter(p => 'qid' in p)).toMatchObject([{ qid: '0702-B101-2' }]);
     expect(g.parts.filter(p => 'a' in p).map(p => (p as { a: string }).a)).toEqual(['逆', '東', '西']);
   });
   it('採計：第 1 次及格照分數；補考及格最高 70；沒及格顯示最高分', () => {
@@ -122,4 +122,33 @@ describe('L0 背誦', () => {
 it('詳解不露出填充符號，只留第一種寫法', () => {
   expect(clozePlain('鋅片是{{負}}極，外皮是{{活線|火線}}。')).toBe('鋅片是負極，外皮是活線。');
   expect(clozePlain('一般詳解')).toBe('一般詳解');
+});
+
+describe('L0 背誦點選（老師 2026-12-30）', () => {
+  const q = (unit: string, sid: string, stem: string, answer: string, i = 1) => ({ ...mk(`${sid}-${i}`, stem, answer, sid), unit });
+  const dir = q('0702', '0702-B202', '陽光{{直射}}時能量集中。', '直射');
+  it('依答案給選項，剛好一個是對的；同一份考卷順序固定', () => {
+    expect([...clozeChoices(dir)!].sort()).toEqual(['斜射', '直射'].sort());
+    const day = q('0702', '0702-B204~v1', '夏至：北半球{{晝長夜短}}。', '晝長夜短');
+    const c = clozeChoices(day, undefined, 'x')!;
+    expect([...c].sort()).toEqual(['晝夜等長', '晝短夜長', '晝長夜短'].sort());
+    expect(c.filter(o => clozeCorrect(day, o))).toEqual(['晝長夜短']);
+    expect(clozeChoices(day, undefined, 'x')).toEqual(c);
+  });
+  it('正確答案不會固定在同一個位置（兩個選項也一樣）', () => {
+    const at = new Set(Array.from({ length: 40 }, (_, i) => clozeChoices(dir, undefined, 'p' + i)!.indexOf('直射')));
+    expect(at.size).toBe(2);
+  });
+  it('順序可以對調的句子，兩格的選項不含對方的答案', () => {
+    const s = '主要成分為{{岩石}}、{{金屬}}。';
+    expect(clozeChoices(q('0701', '0701-B301', s, '岩石', 1))).not.toContain('金屬');
+    expect(clozeChoices(q('0701', '0701-B301', s, '金屬', 2))).not.toContain('岩石');
+  });
+  it('月相排序：四個不同的順序，只有一個對', () => {
+    const o = q('0703', '0703-B110', '[[月相:新月,眉月,上弦月,滿月,下弦月,殘月]]順序是{{@順序}}。', '@順序');
+    const perm = clozeFigPerm(o)!, c = clozeChoices(o, perm, 'z')!;
+    expect(new Set(c).size).toBe(4);
+    expect(c.filter(x => clozeCorrect(o, x, perm)).length).toBe(1);
+  });
+  it('還沒設計選項的單元維持打字', () => expect(clozeChoices(q('0801', '0801-B101', '電阻較{{大}}。', '大'))).toBeUndefined());
 });

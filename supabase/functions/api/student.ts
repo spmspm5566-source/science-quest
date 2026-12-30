@@ -149,7 +149,7 @@ async function paperView(req: Req, act: Active, stu: Stu | null, h?: History) {
   const revealed: Record<string, unknown> = {};
   for (const id of act.revealed as string[]) revealed[id] = show ? await revealInfo(req, bank[id], perms[id] || []) : await hintInfo(req, bank[id]);
   const practice = isPractice(act.kind);
-  const cloze = act.stage === RECITE ? clozeGroups(act.question_ids, bank, pool(req.bank.bank, act.unit, RECITE), perms) : undefined;
+  const cloze = act.stage === RECITE ? clozeGroups(act.question_ids, bank, pool(req.bank.bank, act.unit, RECITE), perms, act.id) : undefined;
   return {
     attemptId: act.id, unit: act.unit, unitName: act.unit === REVIEW_UNIT ? REVIEW_UNIT : req.unitName(act.unit), stage: act.stage,
     attemptNo: act.attempt_no, kind: act.kind as Kind, practice, practiceOnly: act.kind === 'prep' && req.practiceOnly(act.unit, act.stage), canReveal: show, canHint: canHintOf(act), revealed, cloze,

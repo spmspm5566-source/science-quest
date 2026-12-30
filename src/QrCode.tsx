@@ -12,11 +12,11 @@ const PATH = 'M0 0h7v1h-7zM10 0h3v1h-3zM14 0h1v1h-1zM21 0h2v1h-2zM26 0h7v1h-7zM0
 export function FirstLoginNote({ className = '' }: { className?: string }) {
   return (
     <div className={'rounded-xl bg-amber-50 p-3 leading-relaxed text-amber-900 ' + className}>
-      <b>第一次登入請注意</b>
+      <b>第一次登入的步驟</b>
       <ol className="mt-1 list-decimal pl-6">
-        <li>用學校的 Google 帳號登入，選自己的班級和座號，送出申請。</li>
-        <li>等老師按「確認」。</li>
-        <li>老師確認後，按「<b>重新整理</b>」，才能進入闖關系統。</li>
+        <li>選自己的班級和座號，送出。</li>
+        <li>等老師確認後，按「<b>重新整理</b>」。</li>
+        <li>選這次的組別和角色，開始闖關。</li>
       </ol>
     </div>
   );
@@ -31,7 +31,8 @@ export function QrButton({ small, brief, className }: { small?: boolean; brief?:
       <Modal title="掃描 QR Code 登入" onClose={() => setOpen(false)} wide>
         <svg viewBox={`-4 -4 ${SIZE + 8} ${SIZE + 8}`} role="img" aria-label="自然科闖關登入網址 QR Code" shapeRendering="crispEdges"
           className="mx-auto block w-full max-w-[min(100%,55dvh)] bg-white"><path d={PATH} fill="#000" /></svg>
-        <p className="mb-3 break-all text-center font-medium">{SITE}</p>
+        <p className="break-all text-center font-medium">{SITE}</p>
+        <p className="mb-3 text-center">請用<b>學校的 Google 帳號</b>登入。</p>
         <FirstLoginNote className="mx-auto max-w-xl" />
       </Modal>, document.body)}
   </>;

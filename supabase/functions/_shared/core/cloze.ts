@@ -4,6 +4,7 @@ import type { Attempt, Question } from './types.ts';
 import { ST } from './types.ts';
 import { shuffle } from './util.ts';
 import type { StageGrade } from './grading.ts';
+import { choiceSet, keepOrder } from './clozeChoices.ts';
 
 export const CLOZE_RE = /\{\{(.+?)\}\}/g;
 /** 格子 {{答案}} 或圖 [[月相:…]]、[[軌道:…]]、[[公轉:…]]（圖由前端畫） */
@@ -41,12 +42,12 @@ function hashStr(s: string) {
   return h >>> 0;
 }
 /** 固定的打亂順序（背誦頁、錯題回顧用；同一句每次一樣） */
-function seededPerm(n: number, seed: string) {
+function seededPerm(n: number, seed: string, any = false) {
   let a = hashStr(seed) || 1;
   const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const p = [...Array(n).keys()];
   for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
-  if (n > 1 && p.every((x, i) => x === i)) p.push(p.shift()!);
+  if (!any && n > 1 && p.every((x, i) => x === i)) p.push(p.shift()!);
   return p;
 }
 function orderNames(stem: string): string[] | null {
@@ -80,6 +81,22 @@ export function clozeAnswers(q: Question, perm?: unknown): string[] {
   if (q.answer.trim() !== ORDER_KEY) return q.answer.split('|').map(x => x.trim()).filter(Boolean);
   const p = clozeParts(stemOf(q, perm)).find(x => 'k' in x && x.k === clozeIdx(q)) as { ans: string } | undefined;
   return p ? [p.ans] : [];
+}
+/**
+ * 這一格的選項（老師 2026-12-30：改成點選）；沒設計過選項的回 undefined（維持打字）。
+ * seed＝考卷 ID：同一份考卷裡同一組選項順序一樣，換一份考卷再打亂。
+ */
+export function clozeChoices(q: Question, perm?: unknown, seed = ''): string[] | undefined {
+  const ans = clozeAnswers(q, perm)[0];
+  if (!ans) return undefined;
+  let set: string[] | undefined;
+  if (q.answer.trim() === ORDER_KEY) {
+    // 月相排序：正確順序＋倒過來＋上下弦對調＋眉月殘月對調
+    if (ans.length === 6) set = [[0, 1, 2, 3, 4, 5], [0, 5, 4, 3, 2, 1], [0, 1, 4, 3, 2, 5], [0, 5, 2, 3, 4, 1]].map(o => o.map(i => ans[i]).join(''));
+  } else set = choiceSet(q.unit, sentOf(q), ans, q.stem);
+  if (!set) return undefined;
+  if (keepOrder(set) && q.answer.trim() !== ORDER_KEY) return set;
+  return seededPerm(set.length, seed + set.join(), true).map(i => set![i]);
 }
 /** 句子裡這一格空著、其他格填好答案（錯題回顧用） */
 export function clozeStem(q: Question, perm?: unknown): string {
@@ -156,9 +173,9 @@ export function clozePaper(pool: Question[], n: number, prefer: string[] = []): 
 
 /** 句子在段落裡的編號（ID 0702-B102 → 2） */
 export const sentNo = (sid: string) => Number((sid.match(/-B\d(\d\d)$/) || [])[1]) || 0;
-export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string } | { a: string } | { fig: string })[] }
+export interface ClozeGroup { head: string; sid: string; no: number; parts: ({ t: string } | { qid: string; choices?: string[] } | { a: string } | { fig: string })[] }
 /** 作答頁：抽到的格子依句子分組；沒抽到的格子直接顯示答案；perms＝這份考卷的代號排列 */
-export function clozeGroups(ids: string[], byId: Record<string, Question>, pool: Question[], perms: Record<string, unknown> = {}): ClozeGroup[] {
+export function clozeGroups(ids: string[], byId: Record<string, Question>, pool: Question[], perms: Record<string, unknown> = {}, seed = ''): ClozeGroup[] {
   const out: ClozeGroup[] = [];
   const asked = new Set(ids);
   for (const id of ids) {
@@ -172,7 +189,7 @@ export function clozeGroups(ids: string[], byId: Record<string, Question>, pool:
         if ('t' in p) return { t: p.t };
         if ('fig' in p) return { fig: p.fig };
         const s = sibs.find(x => clozeIdx(x) === p.k);
-        return s && asked.has(s.id) ? { qid: s.id } : { a: p.ans };
+        return s && asked.has(s.id) ? { qid: s.id, choices: clozeChoices(s, perms[s.id] ?? perm, seed) } : { a: p.ans };
       }),
     });
   }
