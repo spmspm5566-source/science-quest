@@ -18,7 +18,7 @@ async function ready() {
   return { t, e, info, data, photo, rf, id };
 }
 
-const filled = { values: [[25, 27.5, 30, 32.5, 35, 37.5], [25, 30, 35, 40, 45, 50]], deltas: [[0, 2.5, 5, 7.5, 10, 12.5], [0, 5, 10, 15, 20, 25]] };
+const filled = { values: [[25, 27.5, 30, 32.5, 35, 37.5, 40], [25, 30, 35, 40, 45, 50, 55]], deltas: [[0, 2.5, 5, 7.5, 10, 12.5, 15], [0, 5, 10, 15, 20, 25, 30]] };
 
 async function unlock(t: Awaited<ReturnType<typeof setup>>, email: string, x: { id: string; info: any; data: any; photo: any }) {
   await t.ok(email, 'completeInfo', { expId: x.id, stepId: x.info.id });

@@ -4,8 +4,8 @@ import { S1, TEACHER, setup } from './harness.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const W = [25, 27.5, 30, 32.5, 35, 37.5], O = [25, 30, 35, 40, 45, 50];
-const dW = [0, 2.5, 5, 7.5, 10, 12.5], dO = [0, 5, 10, 15, 20, 25];
+const W = [25, 27.5, 30, 32.5, 35, 37.5, 40], O = [25, 30, 35, 40, 45, 50, 55];
+const dW = [0, 2.5, 5, 7.5, 10, 12.5, 15], dO = [0, 5, 10, 15, 20, 25, 30];
 
 async function ready(patch: Record<string, unknown> = {}) {
   const t = await setup();
@@ -38,20 +38,20 @@ describe('數據紀錄', () => {
   it('學生暫存、空格不能完成、上升溫度算錯擋下；完成後拍照步驟解鎖', async () => {
     const { t, id, data, photo } = await ready();
     const g = await t.ok(S1, 'getExp', { expId: id });
-    const blank = [Array(6).fill(null), Array(6).fill(null)];
-    expect(g.steps[1].data).toEqual({ x: [0, 30, 60, 90, 120, 150], values: blank, deltas: blank });
+    const blank = [Array(7).fill(null), Array(7).fill(null)];
+    expect(g.steps[1].data).toEqual({ x: [0, 30, 60, 90, 120, 150, 180], values: blank, deltas: blank });
     expect(await t.err(S1, 'uploadStart', { expId: id, stepId: photo.id, count: 1 })).toContain('請先完成「數據紀錄」');
     const part = await t.ok(S1, 'saveData', { expId: id, stepId: data.id, values: [[25, '27.5', '', null], []] });
-    expect(part.data.values[0]).toEqual([25, 27.5, null, null, null, null]);
+    expect(part.data.values[0]).toEqual([25, 27.5, null, null, null, null, null]);
     expect(part.doneStepIds).not.toContain(data.id);
     expect(await t.err(S1, 'saveData', { expId: id, stepId: data.id, values: [['abc']] })).toContain('「水」第 1 格不是數字');
     expect(await t.err(S1, 'saveData', { expId: id, stepId: data.id, values: [W, O], deltas: [[0, 'x']] })).toContain('「水」的上升溫度（℃）第 2 格不是數字');
     expect(await t.err(S1, 'saveData', { expId: id, stepId: data.id, values: [W, O], complete: true })).toContain('還有格子沒填');
-    const bad = await t.err(S1, 'saveData', { expId: id, stepId: data.id, values: [W, O], deltas: [[0, 2.5, 5, 7.5, 10, 37.5], [0, 5, 10, 15, 20, 24]], complete: true });
-    expect(bad).toContain('有 2 格算錯了（水 第 6 格、沙拉油 第 6 格）');
+    const bad = await t.err(S1, 'saveData', { expId: id, stepId: data.id, values: [W, O], deltas: [[0, 2.5, 5, 7.5, 10, 12.5, 40], [0, 5, 10, 15, 20, 25, 29]], complete: true });
+    expect(bad).toContain('有 2 格算錯了（水 第 7 格、沙拉油 第 7 格）');
     // 老師沒開自訂 X 軸：學生送來的 x 不採用；四捨五入誤差 0.05 內算對
-    const full = await t.ok(S1, 'saveData', { expId: id, stepId: data.id, x: [1, 2], values: [W, O], deltas: [dW, [0, 5, 10, 15, 20, 25.04]], complete: true });
-    expect(full.data.x).toEqual([0, 30, 60, 90, 120, 150]);
+    const full = await t.ok(S1, 'saveData', { expId: id, stepId: data.id, x: [1, 2], values: [W, O], deltas: [dW, [0, 5, 10, 15, 20, 25, 30.04]], complete: true });
+    expect(full.data.x).toEqual([0, 30, 60, 90, 120, 150, 180]);
     expect(full.doneStepIds).toContain(data.id);
     await t.ok(S1, 'uploadStart', { expId: id, stepId: photo.id, count: 1 });
   });
@@ -79,7 +79,7 @@ describe('數據紀錄', () => {
     await t.ok(S1, 'saveData', { expId: id, stepId: data.id, values: [W, O], deltas: [dW, dO], complete: true });
     t.setAi(() => ({ items: [1, 2, 3].map(() => ({ name: 'x', result: '正確', comment: '好' })), summary: '', overall: '好', confidence: 0.9 }));
     await t.upload(S1, id, photo.id);
-    expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('沙拉油（上升溫度（℃），學生自己算）：0, 5, 10, 15, 20, 25');
+    expect(t.ai.calls.at(-1)!.messages[0].content.at(-1).text).toContain('沙拉油（上升溫度（℃），學生自己算）：0, 5, 10, 15, 20, 25, 30');
     const [row] = (await t.ok(TEACHER, 'listUploads', { filter: { expId: id, status: 'all' } })).rows;
     const d = await t.ok(TEACHER, 'getUpload', { uploadId: row.uploadId });
     expect(d.data[0].deltaLabel).toBe('上升溫度（℃）');
