@@ -412,10 +412,10 @@ def main():
                                 "pass_score": int(d["及格分數"]) if d and s(d.get("及格分數", "")) else None,
                                 "per_paper": int(d["每卷題數"]) if d and s(d.get("每卷題數", "")) else None,
                                 "open": not (d and s(d.get("開放", "")) == "否")})
-    # L0 背誦：70 分及格；每卷考空格數的一半，一半超過 20 就考 25 格（每格 4 分），否則 20 格（每格 5 分）（老師 2026-12-16）
+    # L0 背誦：90 分及格（老師 2026-12-30 由 70 改 90）；每卷考空格數的一半，一半超過 20 就考 25 格（每格 4 分），否則 20 格（每格 5 分）（老師 2026-12-16）
     for r in unit_stages:
         if r["stage"] == "L0":
-            r["pass_score"] = r["pass_score"] or 70
+            r["pass_score"] = r["pass_score"] or 90
             r["per_paper"] = r["per_paper"] or (25 if recite.get(r["unit"], 0) / 2 > 20 else 20)
     # 大單元複習：排在最後一個成員單元後面
     for u in units.values():
