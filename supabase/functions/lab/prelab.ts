@@ -5,14 +5,15 @@
 //
 // content = { intro, remindAfter, aiFill, questions: [q] }
 //   q = { id, kind:'single', stem, options:[], answer, hint }
-//     | { id, kind:'fill',   stem, accepts:[可接受答案], hint }
+//     | { id, kind:'fill',   stem, options:[], answer, hint }   填空：句子留空格，點選要填的詞（老師 2026-12-30：打字常差幾個字，很難評分）
+//     | { id, kind:'fill',   stem, accepts:[可接受答案], hint }   舊的打字填空：老師還沒改成點選的實驗照舊可用
 //     | { id, kind:'order',  stem, items:[{ id, text, pic }]（正確順序）, hint }
 //     | { id, kind:'equip',  stem, items:[{ id, text, pic, need }], hint }                       選器材：把需要的（need）全部選起來
 //     | { id, kind:'mix',    stem, items:[{ id, text, pic }], cups:[{ name, item, amount, unit }], swap, hint }   配物質與用量：item＝物質索引；swap＝容器對調也算對
 //   pic＝網頁 pics.tsx 的圖代號（空白就只顯示文字）
 // 學生作答存在 lab_attempts.answers['prelab:<stepId>'] =
 //   { tries, passed, passedAt, last:{ qid: 值 }, wrong:[qid], wrongCount:{ qid: 次數 }, fillCache:{ qid:{ 正規化答案: 對錯 } }, unlockedGroup }
-//   值：單選＝原始選項索引；填空＝文字；排序＝項目 id 陣列；選器材＝選到的 id 陣列；配物質＝每個容器一筆 { item: id, amount, unit }
+//   值：單選、點選填空＝原始選項索引；舊的打字填空＝文字；排序＝項目 id 陣列；選器材＝選到的 id 陣列；配物質＝每個容器一筆 { item: id, amount, unit }
 // 分組：lab_members 的組號（學生自選／老師改）優先，空白就讀闖關系統本期「原班」分組（groups 表，只讀）。
 import type { Row } from '../_shared/db.ts';
 import { type Me, type Req, type Student, fail, newId, requireStudent, requireTeacher } from './context.ts';
@@ -28,6 +29,9 @@ const DEFAULT_GROUP_MAX = 8;
 const FILL_MAX = 60;
 
 // ======================= 設定 =======================
+
+/** 用點的作答（單選、點選填空）；沒有選項的填空是舊的打字題 */
+const isPick = (q: Row) => q.kind === 'single' || (q.kind === 'fill' && Array.isArray(q.options));
 
 const text = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
 
@@ -46,9 +50,10 @@ export function normalizePrelabContent(c: Row | undefined, label: string) {
     if (!id || usedQ.has(id)) id = newId('p');
     usedQ.add(id);
     const base = { id, kind, stem, hint: text(q.hint, 200) };
-    if (kind === 'single') {
+    if (kind === 'single' || (kind === 'fill' && Array.isArray(q.options) && q.options.length)) {
       const options = (Array.isArray(q.options) ? q.options : []).map((o: unknown) => text(o, 100));
       if (options.length < 2 || options.length > 6 || options.some((o: string) => !o)) fail(ql + '：選項要 2～6 個且不可空白');
+      if (kind === 'fill' && new Set(options.map(norm)).size !== options.length) fail(ql + '：選項不可以重複');
       const answer = Number(q.answer);
       if (!(Number.isInteger(answer) && answer >= 0 && answer < options.length)) fail(ql + '：請選擇正確答案');
       return { ...base, options, answer };
@@ -116,7 +121,7 @@ export function paperOf(st: Step, seed: string) {
   const r = rng(seed);
   return shuffle(st.content.questions as Row[], r).map(q => {
     const base = { id: q.id, kind: q.kind, stem: q.stem };
-    if (q.kind === 'single') return { ...base, options: shuffle(q.options.map((t: string, k: number) => ({ k, text: t })), r) };
+    if (isPick(q)) return { ...base, options: shuffle(q.options.map((t: string, k: number) => ({ k, text: t })), r) };
     if (q.kind === 'fill') return base;
     let items = shuffle(q.items as Row[], r);
     if (q.kind === 'mix') return { ...base, items: items.map(cardOf), cups: q.cups.map((c: Row) => c.name), units: UNITS };
@@ -135,7 +140,7 @@ function cleanAnswers(st: Step, input: Row) {
   for (const q of st.content.questions as Row[]) {
     const v = input?.[q.id];
     if (v === undefined || v === null) continue;
-    if (q.kind === 'single') { const n = Number(v); if (Number.isInteger(n) && n >= 0 && n < q.options.length) out[q.id] = n; }
+    if (isPick(q)) { const n = typeof v === 'number' ? v : NaN; if (Number.isInteger(n) && n >= 0 && n < q.options.length) out[q.id] = n; }
     else if (q.kind === 'fill') { const t = text(v, FILL_MAX); if (t) out[q.id] = t; }
     else if (q.kind === 'mix') {
       const ids = new Set(q.items.map((o: Row) => o.id));
@@ -179,11 +184,11 @@ const FILL_SYSTEM = [
   '- 只回傳 JSON。',
 ].join('\n');
 
-/** 填空題：先比可接受答案，比不到再一次問 AI（結果記在這位學生的紀錄，重送同樣的答案不用再問） */
+/** 舊的打字填空題：先比可接受答案，比不到再一次問 AI（結果記在這位學生的紀錄，重送同樣的答案不用再問） */
 async function gradeFills(req: Req, st: Step, answers: Row, cache: Row) {
   const verdict: Record<string, boolean> = {};
   const ask: Row[] = [];
-  for (const q of (st.content.questions as Row[]).filter(x => x.kind === 'fill')) {
+  for (const q of (st.content.questions as Row[]).filter(x => x.kind === 'fill' && !isPick(x))) {
     const a = answers[q.id];
     if (!a) { verdict[q.id] = false; continue; }
     const n = norm(a);
@@ -215,7 +220,7 @@ async function gradeAll(req: Req, st: Step, answers: Row, cache: Row) {
   const fills = await gradeFills(req, st, answers, cache);
   return (st.content.questions as Row[]).filter(q => {
     const a = answers[q.id];
-    if (q.kind === 'single') return a !== Number(q.answer);
+    if (isPick(q)) return a !== Number(q.answer);
     if (q.kind === 'fill') return !fills[q.id];
     if (q.kind === 'equip' || q.kind === 'mix') return !!picNote(q, a);
     return !Array.isArray(a) || a.join() !== q.items.map((o: Row) => o.id).join();
@@ -446,15 +451,16 @@ export async function prelabSetMember(req: Req, me: Me, a: Row) {
   return true;
 }
 
-const KIND_NAME: Record<string, string> = { single: 'single 單選', fill: 'fill 填空', order: 'order 排序' };
+const KIND_NAME: Record<string, string> = { single: 'single 單選', fill: 'fill 填空（點選）', order: 'order 排序' };
 const DRAFT_SYSTEM = [
   '你是台灣國中自然科老師，要替一個實驗出「課前檢核」題目：學生做實驗前要答對全部題目、整組都通過才能開始實驗。',
   '老師已經排好每一題的題型，請照【題目安排】逐題出題：題數、題號 no、題型 kind 都要和安排完全一樣，不可以換題型。',
   '- 安排裡有「目前題目」時，出的題目要考同一個重點，可以改寫得更清楚；目前題目的寫法和指定題型不合時（例如有空格但題型是單選），改寫成指定題型的寫法。',
   '- 沒有「目前題目」時由你決定考什麼，整份題目盡量涵蓋：實驗目的、變因（操縱、控制、應變）、器材與步驟順序、要記錄的數據（記什麼、每隔多久、單位）。題目不要重複。',
-  '- single 單選：題目用問句，不要留空格；給 3～4 個 options 與正確答案索引 answer（從 0 起算），錯誤選項要是學生常見的迷思；accepts、items 給空陣列。',
-  '- fill 填空：題目寫成「這個實驗的操縱變因是＿＿＿＿。」這種有空格的句子；accepts 給 2～5 個可接受的說法（同義詞、常見寫法）；options、items 給空陣列、answer 給 0。',
-  '- order 排序：items 給 4～6 個項目，依「正確順序」排列；options、accepts 給空陣列、answer 給 0。',
+  '- single 單選：題目用問句，不要留空格；給 3～4 個 options 與正確答案索引 answer（從 0 起算），錯誤選項要是學生常見的迷思；items 給空陣列。',
+  '- fill 填空：題目寫成「這個實驗的操縱變因是＿＿＿＿。」這種只有一個空格的句子，學生用點選的方式填；options 給 2～4 個可以填進空格的詞與正確答案索引 answer（從 0 起算）；items 給空陣列。',
+  '  填空的選項要短、寫法與長度相近、放進空格都讀得通，而且只有一個正確；不可以放正確答案的同義詞，題目裡也不可以出現答案。能列出所有可能時就全部列出，例如「直射／斜射」、「晝長夜短／晝短夜長／晝夜等長」。',
+  '- order 排序：items 給 4～6 個項目，依「正確順序」排列；options 給空陣列、answer 給 0。',
   '- 每題給 hint：學生答錯時看的提示，指出去哪裡找答案或怎麼想，不可以直接說出答案（30 字內）。',
   '- 全部用繁體中文（台灣用語），國中生看得懂。',
 ].join('\n');
@@ -488,10 +494,10 @@ export async function prelabDraft(req: Req, me: Me, a: Row) {
         questions: {
           type: 'array',
           items: {
-            type: 'object', required: ['no', 'kind', 'stem', 'options', 'answer', 'accepts', 'items', 'hint'], additionalProperties: false,
+            type: 'object', required: ['no', 'kind', 'stem', 'options', 'answer', 'items', 'hint'], additionalProperties: false,
             properties: {
               no: { type: 'integer' }, kind: { type: 'string', enum: [...new Set(layout.map(q => q.kind))] }, stem: { type: 'string' }, options: { type: 'array', items: { type: 'string' } },
-              answer: { type: 'integer' }, accepts: { type: 'array', items: { type: 'string' } }, items: { type: 'array', items: { type: 'string' } }, hint: { type: 'string' },
+              answer: { type: 'integer' }, items: { type: 'array', items: { type: 'string' } }, hint: { type: 'string' },
             },
           },
         },

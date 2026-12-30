@@ -31,7 +31,7 @@ describe('實驗流程', () => {
     const { t, id, e } = await ready();
     const [info, pre, data, table, graph, , reflect] = e.steps;
     await t.ok(S1, 'completeInfo', { expId: id, stepId: info.id });
-    const answers = Object.fromEntries(pre.content.questions.map((q: any) => [q.id, q.kind === 'single' ? q.answer : q.kind === 'fill' ? q.accepts[0]
+    const answers = Object.fromEntries(pre.content.questions.map((q: any) => [q.id, q.kind === 'single' || q.kind === 'fill' ? q.answer
       : q.kind === 'mix' ? q.cups.map((c: any) => ({ item: q.items[c.item].id, amount: c.amount, unit: c.unit })) : q.items.filter((o: any) => q.kind === 'order' || o.need).map((o: any) => o.id)]));
     await t.ok(S1, 'prelabGroup', { expId: id, stepId: pre.id, group: 1 });
     expect((await t.ok(S1, 'prelabSubmit', { expId: id, stepId: pre.id, answers })).doneStepIds).toContain(pre.id);

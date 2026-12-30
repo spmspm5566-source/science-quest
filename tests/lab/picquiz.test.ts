@@ -14,7 +14,7 @@ async function ready() {
   const pre = e.steps[1], qs: any[] = pre.content.questions;
   const [order, equip, mix] = ['order', 'equip', 'mix'].map(k => qs.find(q => q.kind === k));
   await t.ok(S1, 'completeInfo', { expId: id, stepId: e.steps[0].id });
-  const right = Object.fromEntries(qs.map(q => [q.id, q.kind === 'single' ? q.answer : q.kind === 'fill' ? q.accepts[0]
+  const right = Object.fromEntries(qs.map(q => [q.id, q.kind === 'single' || q.kind === 'fill' ? q.answer
     : q.kind === 'mix' ? q.cups.map((c: any) => ({ item: q.items[c.item].id, amount: c.amount, unit: c.unit })) : q.items.filter((o: any) => q.kind === 'order' || o.need).map((o: any) => o.id)]));
   const submit = (patch: object) => t.ok(S1, 'prelabSubmit', { expId: id, stepId: pre.id, answers: { ...right, ...patch } });
   const save = (q: object): Promise<any> => t.call(TEACHER, 'saveExp', { exp: { ...e, steps: [e.steps[0], { ...pre, content: { ...pre.content, questions: [q] } }, ...e.steps.slice(2)] } });
@@ -76,7 +76,7 @@ describe('圖形檢測題', () => {
 
   it('AI 出題只重出文字題，圖形題原樣保留在原位置', async () => {
     const { t, e, qs, pre } = await ready();
-    const blank = { options: ['甲', '乙'], answer: 0, accepts: ['丙'], items: [], hint: '' };
+    const blank = { options: ['甲', '乙'], answer: 0, items: [], hint: '' };
     t.setAi(b => ({ questions: [...String(b.messages[0].content.at(-1).text).matchAll(/^第 (\d+) 題｜題型：(\w+)/gm)].map(m => ({ no: Number(m[1]), kind: m[2], stem: '新題', ...blank })) }));
     const out: any[] = await t.ok(TEACHER, 'prelabDraft', { exp: e });
     expect(out.map(q => q.kind)).toEqual(qs.map(q => q.kind));
