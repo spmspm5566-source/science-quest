@@ -93,7 +93,7 @@ export function clozeChoices(q: Question, perm?: unknown, seed = ''): string[] |
   if (q.answer.trim() === ORDER_KEY) {
     // 月相排序：正確順序＋倒過來＋上下弦對調＋眉月殘月對調
     if (ans.length === 6) set = [[0, 1, 2, 3, 4, 5], [0, 5, 4, 3, 2, 1], [0, 1, 4, 3, 2, 5], [0, 5, 2, 3, 4, 1]].map(o => o.map(i => ans[i]).join(''));
-  } else set = choiceSet(q.unit, sentOf(q), ans, q.stem);
+  } else set = choiceSet(q.unit, sentOf(q), ans, q.stem, q.id);
   if (!set) return undefined;
   if (keepOrder(set) && q.answer.trim() !== ORDER_KEY) return set;
   return seededPerm(set.length, seed + set.join(), true).map(i => set![i]);
@@ -122,7 +122,7 @@ export function clozeCorrect(q: Question, given: string, perm?: unknown): boolea
   const after = i >= 0 && i + 1 < parts.length && 't' in parts[i + 1] ? normAns((parts[i + 1] as { t: string }).t).slice(0, 1) : '';
   const letters = (x: string) => x.replace(/[^a-z]/g, '');
   return clozeAnswers(q, perm).map(normAns).flatMap(withoutLean).some(a => g === a ||
-    (/^[a-z]{3,}$/.test(a) && letters(g) === a) ||   // 代號排序（例如 DBFACE）：可寫 D→B→F…、d,b,f…
+    (q.stem.includes('[[') && /^[a-z]{3,}$/.test(a) && letters(g) === a) ||   // 看圖的代號排序（例如 DBFACE）：可寫 D→B→F…、d,b,f…
     (!!after && g === a + after) || (!!before && g === before + a));
 }
 
