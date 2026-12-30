@@ -26,6 +26,15 @@ describe('L0 背誦', () => {
     expect(clozeCorrect(qs[0], '')).toBe(false);
     expect(normAns('台北')).toBe(normAns('臺北'));
   });
+  it('用字放寬：偏南寫南、更偏南寫更南、迴歸線都算對；意思不同的仍算錯', () => {
+    const stem = '春分正午太陽{{偏南}}方；冬至正午太陽{{更偏南}}方；直射{{南回歸線}}；從{{東偏南}}方升起；從{{正東}}方升起；陽光{{直射}}時。';
+    const ans = ['偏南', '更偏南', '南回歸線', '東偏南', '正東', '直射'];
+    const q = (i: number) => ({ id: 'T-B1-' + (i + 1), form: 'cloze', stem, answer: ans[i] }) as unknown as Question;
+    const ok: [number, string][] = [[0, '偏南'], [0, '南'], [0, '南方'], [1, '更偏南'], [1, '更南'], [1, '更南方'], [2, '南迴歸線'], [2, '南回歸線'], [3, '東偏南']];
+    const no: [number, string][] = [[0, '北'], [0, '更南'], [1, '南'], [1, '偏南'], [1, '更北'], [2, '北迴歸線'], [3, '東南'], [3, '南'], [4, '東'], [5, '直']];
+    for (const [i, g] of ok) expect(clozeCorrect(q(i), g), ans[i] + '←' + g).toBe(true);
+    for (const [i, g] of no) expect(clozeCorrect(q(i), g), ans[i] + '←' + g).toBe(false);
+  });
   it('抽格：數量對、依學習單順序、上次錯的先放', () => {
     const ids = clozePaper(qs, 3, ['0702-B102-2']);
     expect(ids.length).toBe(3);

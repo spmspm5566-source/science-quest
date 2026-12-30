@@ -92,8 +92,10 @@ export function normAns(s: string): string {
   return String(s ?? '')
     .replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/[\s　]/g, '').replace(/[。．，,、；;]+$/, '').toLowerCase()
-    .replace(/台/g, '臺');
+    .replace(/台/g, '臺').replace(/迴歸/g, '回歸');
 }
+/** 「偏南」也接受「南」、「更偏南」也接受「更南」（2026-12-30 老師決定）；「東偏南」這種方位不放寬 */
+const withoutLean = (a: string) => (/^更?偏[東西南北]$/.test(a) ? [a, a.replace('偏', '')] : [a]);
 /** 答對：和任一種寫法相同；也接受連著格子前後一個字一起寫（例如「{{公}}轉」寫「公轉」） */
 export function clozeCorrect(q: Question, given: string, perm?: unknown): boolean {
   const g = normAns(given);
@@ -102,7 +104,7 @@ export function clozeCorrect(q: Question, given: string, perm?: unknown): boolea
   const before = i > 0 && 't' in parts[i - 1] ? normAns((parts[i - 1] as { t: string }).t).slice(-1) : '';
   const after = i >= 0 && i + 1 < parts.length && 't' in parts[i + 1] ? normAns((parts[i + 1] as { t: string }).t).slice(0, 1) : '';
   const letters = (x: string) => x.replace(/[^a-z]/g, '');
-  return clozeAnswers(q, perm).map(normAns).some(a => g === a ||
+  return clozeAnswers(q, perm).map(normAns).flatMap(withoutLean).some(a => g === a ||
     (/^[a-z]{3,}$/.test(a) && letters(g) === a) ||   // 代號排序（例如 DBFACE）：可寫 D→B→F…、d,b,f…
     (!!after && g === a + after) || (!!before && g === before + a));
 }
