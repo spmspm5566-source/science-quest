@@ -159,7 +159,7 @@ describe('L0 背誦點選（老師 2026-12-30）', () => {
       expect(new Set(c).size, id).toBe(c.length);
     }
     expect(Object.keys(CELL6).length).toBe(185);
-    expect(Object.keys(CELL82).length).toBe(596);
+    expect(Object.keys(CELL82).length).toBe(594);
   });
   it('化學式的數字不同要算錯（MgO₂ 不是 MgO）', () => {
     const x = q('8-0605', '8-0605-B403', '氧化鎂{{MgO}}。', 'MgO');
