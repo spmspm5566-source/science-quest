@@ -358,8 +358,12 @@ export async function teacherEndLive(req: Req, me: Me, a: Row) {
   return teacherLive(req, me, a);
 }
 /** 學生：目前派給我、我還沒作答的課堂練習（地圖每 10 秒問一次，只讀兩張小表） */
-export async function liveFor(req: Req, key: string) {
+export async function liveRowOf(req: Req): Promise<Row | null> {
   const [row] = await req.db.select('live_sessions', { org_id: req.orgId, status: '進行中' }, { order: [['at', 'desc']], limit: 1 });
+  return row || null;
+}
+export async function liveFor(req: Req, key: string, row?: Row | null) {
+  if (row === undefined) row = await liveRowOf(req);
   if (!row) return null;
   const base = key.replace(SUMMER_TAG, '');
   if (!liveTarget(row).keys.some(k => k === key || k === base)) return null;

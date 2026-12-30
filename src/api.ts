@@ -52,14 +52,22 @@ export function setAs(id: string | null) {
 
 // ---------- 呼叫 API ----------
 type Resp<T> = { ok: true; data: T } | { ok: false; error: string };
+/** 等太久就放棄，不要讓畫面一直轉（2026-12-30 課堂塞車）；交卷要寫入，多等一下 */
+const TIMEOUT_MS = 30_000, SUBMIT_TIMEOUT_MS = 45_000;
+const BUSY = '伺服器忙碌，沒有收到回覆。請等 10 秒再試一次，不用一直重新整理';
+const BUSY_SUBMIT = '伺服器忙碌，還沒確定有沒有交成功。答案都還在這台裝置上，請等 10 秒再按一次交卷';
 
-export async function call<T = any>(action: string, args: Record<string, unknown> = {}, opts: { as?: string | null } = {}): Promise<T> {
+export async function call<T = any>(action: string, args: Record<string, unknown> = {}, opts: { as?: string | null; timeoutMs?: number } = {}): Promise<T> {
   const as = opts.as === undefined ? getAs() : opts.as;
   const body = { action, args, ...(as ? { as } : {}) };
   let r: Resp<T>;
+  // 不用 AbortSignal.timeout：舊平板的瀏覽器沒有
+  const ac = new AbortController(), signal = ac.signal;
+  const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? (action === 'submit' ? SUBMIT_TIMEOUT_MS : TIMEOUT_MS));
+  const busy = action === 'submit' ? BUSY_SUBMIT : BUSY;
   try {
     if (MOCK) {
-      const res = await fetch('/__mock/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: sessionStorage.getItem(MOCK_KEY), call: body }) });
+      const res = await fetch('/__mock/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: sessionStorage.getItem(MOCK_KEY), call: body }), signal });
       r = await res.json();
     } else {
       const { data } = await (await client()).auth.getSession();
@@ -68,14 +76,16 @@ export async function call<T = any>(action: string, args: Record<string, unknown
       const res = await fetch(URL_ + '/functions/v1/api', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt, apikey: KEY! },
-        body: JSON.stringify(body),
+        body: JSON.stringify(body), signal,
       });
-      r = await res.json().catch(() => ({ ok: false, error: '伺服器回應格式錯誤（' + res.status + '）' }));
+      if (res.status >= 500) throw new ApiError(busy);   // 503、504、546：後端超過負荷
+      r = await res.json().catch(e => { if (signal.aborted) throw e; return { ok: false, error: '伺服器回應格式錯誤（' + res.status + '）' }; });
     }
   } catch (e) {
     if (e instanceof ApiError) throw e;
+    if (signal.aborted) throw new ApiError(busy);
     throw new ApiError('連不上伺服器，請檢查網路後再試一次');
-  }
+  } finally { clearTimeout(timer); }
   if (!r.ok) throw new ApiError(r.error);
   return r.data;
 }

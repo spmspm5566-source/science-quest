@@ -16,7 +16,8 @@ function Pending({ p, reload }: { p: NonNullable<InitData['pending']>; reload: (
   const { ask, toast } = useUi();
   return (
     <Card title="已送出，等待老師確認">
-      <p className="leading-relaxed">你申請的是 <b>{p.cls} 班 {p.seat} 號 {p.name}</b>。老師確認後就能開始闖關，請稍等，或請老師在後台按「確認」。</p>
+      <p className="leading-relaxed">你申請的是 <b>{p.cls} 班 {p.seat} 號 {p.name}</b>。請等老師按「確認」。</p>
+      <p className="mt-2 rounded-xl bg-amber-50 p-3 font-bold leading-relaxed text-amber-900">老師確認後，要再按下面的「重新整理」，才能進入闖關系統。</p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Btn onClick={reload}>重新整理</Btn>
         <Btn kind="plain" onClick={async () => {
@@ -63,7 +64,7 @@ function Bind({ options, reload }: { options: NonNullable<InitData['bind']>; rel
       </>}
       {found && <>
         <p className="text-lg leading-relaxed">你是 <b className="text-2xl">{found.cls} 班 {found.seat} 號 {found.name}</b> 嗎？</p>
-        <Muted className="mt-1">送出後要等老師確認，確認前不能作答。</Muted>
+        <Muted className="mt-1">送出後要等老師確認；老師確認後，再按「重新整理」才能進入闖關系統。</Muted>
         <div className="mt-4 flex flex-wrap gap-2">
           <Btn disabled={busy} onClick={send}>是，送出申請</Btn>
           <Btn kind="plain" onClick={() => setFound(null)}>不是，重新選</Btn>

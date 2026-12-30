@@ -41,8 +41,12 @@ export interface BankData {
   mis: Record<string, { name: string; student_idea: string; correct_idea: string }>;
 }
 const BANK_TTL = 5 * 60_000;
-let bankCache: { at: number; data: BankData; prepared: Record<string, { bank: Question[]; byId: Record<string, Question> }> } | null = null;
-export function dropBankCache() { bankCache = null; }
+/** 過期不到這麼久：先用舊的、背景更新，不讓學生等 */
+const BANK_STALE = 15 * 60_000;
+interface BankCache { at: number; data: BankData; prepared: Record<string, { bank: Question[]; byId: Record<string, Question> }> }
+let bankCache: BankCache | null = null;
+let bankLoading: Promise<BankCache> | null = null;
+export function dropBankCache() { bankCache = null; bankLoading = null; }
 
 /** 轉檔殘留的「[IMG:image186.jpg]」文字標籤（圖已放在 *_images 欄位）：顯示時拿掉（稽核 VIS-03） */
 const stripImgTags = (s: unknown) => String(s ?? '').replace(/\s*\[IMG:[^\]]*\]\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
@@ -85,17 +89,30 @@ export const GUEST_SOURCES = ['會考', '基測', '自編', 'AI出題'];
 export const guestOK = (q: Question) => GUEST_SOURCES.includes(q.sourceType)
   && !(q.sourceType === 'AI出題' && (q.stemImages.length || q.groupImages.length || q.explanationImages.length || q.options.some(o => o.images.length)));
 
+/** 讀題庫：同一個執行個體同時只讀一份（以前每個請求各讀一次，全班同時進來就塞住，2026-12-30） */
+function refreshBank(db: Db, now: number): Promise<BankCache> {
+  if (bankLoading) return bankLoading;
+  const p: Promise<BankCache> = loadBankData(db).then(data => {
+    const c: BankCache = { at: now, data, prepared: {} };
+    if (bankLoading === p) { bankCache = c; bankLoading = null; }   // 讀的途中被 dropBankCache 就不留
+    return c;
+  }, e => { if (bankLoading === p) bankLoading = null; throw e; });
+  return (bankLoading = p);
+}
+
 export async function bankFor(db: Db, cfg: Cfg, now: number, guest = false) {
-  if (!bankCache || now - bankCache.at > BANK_TTL) bankCache = { at: now, data: await loadBankData(db), prepared: {} };
+  let cache = bankCache;
+  if (!cache || now - cache.at > BANK_STALE) cache = await refreshBank(db, now);
+  else if (now - cache.at > BANK_TTL) refreshBank(db, now).catch(e => console.error('更新題庫快取', e));
   const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] === '是', expMin: num(cfg, '實驗關最少題數') };
   const key = JSON.stringify(bc) + (guest ? '|guest' : '');
-  if (!bankCache.prepared[key]) {
+  if (!cache.prepared[key]) {
     // 2026-12-16 老師決定：校外測試只開放給認識的老師、不對學生公開，題庫全部開放（含出版社題庫）；guestOK 留著備用
-    const raw = bankCache.data.raw;
-    const bank = expandReviews(prepareBank(raw, bc), bankCache.data.reviews);
-    bankCache.prepared[key] = { bank, byId: Object.fromEntries(bank.map(q => [q.id, q])) };
+    const raw = cache.data.raw;
+    const bank = expandReviews(prepareBank(raw, bc), cache.data.reviews);
+    cache.prepared[key] = { bank, byId: Object.fromEntries(bank.map(q => [q.id, q])) };
   }
-  return { ...bankCache.data, ...bankCache.prepared[key] };
+  return { ...cache.data, ...cache.prepared[key] };
 }
 export type Bank = Awaited<ReturnType<typeof bankFor>>;
 
@@ -159,6 +176,21 @@ export interface Ctx {
   now: number;
   /** 圖片檔名 → 短期網址 */
   images: (names: string[]) => Promise<Record<string, string>>;
+  /** 每 10 秒的 classCheck 可以共用幾秒內讀過的資料（毫秒）；沒給＝每次都重讀（測試） */
+  pollCacheMs?: number;
+}
+
+// ---------- classCheck 短期快取：全班每 10 秒都來問，名單、設定、分組不用每次重讀 ----------
+const pollCache = new Map<string, { exp: number; value: Promise<any> }>();
+export function polled<T>(ctx: Ctx, key: string, ms: number, load: () => Promise<T>): Promise<T> {
+  if (!ctx.pollCacheMs) return load();
+  const hit = pollCache.get(key);
+  if (hit && hit.exp > ctx.now) return hit.value;
+  if (pollCache.size > 500) pollCache.clear();
+  const value = load();
+  pollCache.set(key, { exp: ctx.now + ms, value });
+  value.catch(() => { if (pollCache.get(key)?.value === value) pollCache.delete(key); });   // 失敗的不留
+  return value;
 }
 
 export class Req {
@@ -178,18 +210,21 @@ export class Req {
   get now() { return this.ctx.now; }
   get iso() { return new Date(this.ctx.now).toISOString(); }
 
-  async load(orgId: string) {
+  /** light＝classCheck 用：名單等共用短期快取、先不讀題庫（要用到再 needBank） */
+  async load(orgId: string, light = false) {
     this.orgId = orgId;
-    const [settings, roster, slots] = await Promise.all([
+    const get = <T>(what: string, f: () => Promise<T>) => (light ? polled(this.ctx, what + orgId, this.ctx.pollCacheMs || 0, f) : f());
+    const [settings, roster, slots] = await get('org:', () => Promise.all([
       this.db.select('settings', { org_id: orgId }),
       this.db.select('roster', { org_id: orgId, graduated: '' }),
       this.db.select('class_slots', { org_id: orgId }),
-    ]);
+    ]));
     settings.forEach(s => { if (String(s.value).trim() !== '') this.cfg[s.key] = String(s.value); });
     this.roster = roster; this.slots = slots;
-    this.groups = await this.db.select('groups', { org_id: orgId, period: this.period }, { order: [['id', 'asc']] });
-    this.bank = await bankFor(this.db, this.cfg, this.now, this.guest);
+    this.groups = await get('groups:' + this.period + ':', () => this.db.select('groups', { org_id: orgId, period: this.period }, { order: [['id', 'asc']] }));
+    if (!light) await this.needBank();
   }
+  async needBank() { this.bank ||= await bankFor(this.db, this.cfg, this.now, this.guest); }
   get period() { return String(this.cfg['目前分組期間'] || '1'); }
 
   // ---------- 單元與關卡 ----------

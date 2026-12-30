@@ -146,8 +146,8 @@ function LivePanel({ id, onEnd, mask }: { id: string; onEnd: () => void; mask: (
   const { toast } = useUi();
   const [d, setD] = useState<any>(null);
   useEffect(() => {
-    let stop = false;
-    const tick = async () => { try { const x = await call('teacherLive', { id }); if (!stop) setD(x); } catch { /* 下次再試 */ } };
+    let stop = false, busy = false;
+    const tick = async () => { if (busy) return; busy = true; try { const x = await call('teacherLive', { id }); if (!stop) setD(x); } catch { /* 下次再試 */ } finally { busy = false; } };
     tick();
     const t = window.setInterval(tick, 4000);
     return () => { stop = true; clearInterval(t); };

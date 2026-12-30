@@ -462,7 +462,8 @@ const MODE: Record<string, 'solo' | 'helped'> = { '獨立完成': 'solo', '被�
 
 export async function submit(req: Req, me: Me, a: Row) {
   const s = requireStudent(me, true);
-  const kindOf = (await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) }, { columns: 'kind' }))[0]?.kind;
+  const [act] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) });
+  const kindOf = act?.kind;
   if (!kindOf) fail('找不到這次作答，可能已經交卷了，請重新整理');
   const practice = isPractice(kindOf);
   let mode: 'solo' | 'helped' | 'practice' = 'practice', helper = '';
@@ -471,15 +472,20 @@ export async function submit(req: Req, me: Me, a: Row) {
     helper = String(a.helper || '').trim();
     if (mode === 'helped' && !helper) fail('選擇「被協助」時，請填寫協助者姓名');
   }
-  // 先把「進行中」刪掉（刪得到才算這次交卷，重複按會在這裡擋下），再寫成績；寫入失敗就放回去
-  const [act] = await req.db.delete('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) });
-  if (!act) fail('這份卷已經交過了，請重新整理');
-  try {
-    return await gradeAndSave(req, s, act, (a.answers || {}) as Row, mode, helper);
-  } catch (e) {
-    await req.db.insert('active_attempts', [act]).catch(() => {});
-    throw e;
+  // 先寫成績，全部寫好才刪「進行中」：中途斷掉考卷也不會不見（2026-12-30）。
+  // 成績的主鍵＝這份卷的 id，重複按交卷會撞主鍵被擋下。
+  const [saved] = await req.db.select('quest_attempts', { org_id: req.orgId, id: act.id }, { columns: 'id,at' });
+  if (saved) {
+    if (req.now - Date.parse(saved.at) < 180_000) fail(SUBMITTING);   // 可能是上一次按的還在寫
+    await undoSubmit(req, act.id);   // 上次寫到一半就斷掉：清掉重寫
   }
+  return gradeAndSave(req, s, act, (a.answers || {}) as Row, mode, helper);
+}
+const SUBMITTING = '這份卷已經交出或正在處理，請等一下再重新整理看結果';
+/** 收回寫到一半的成績（「進行中」還在，可以再交一次） */
+async function undoSubmit(req: Req, id: string) {
+  await req.db.delete('attempt_items', { org_id: req.orgId, attempt_id: id });
+  await req.db.delete('quest_attempts', { org_id: req.orgId, id });
 }
 
 async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: 'solo' | 'helped' | 'practice', helper: string) {
@@ -530,9 +536,16 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
     status_after: next, scene: s.scene, scene_class: s.scene === SCENE.ELITE || s.scene === SCENE.SUMMER ? s.sceneCls : '', cls: s.cls, term: termNow(req.now),
     duration_s: act.created_at ? Math.max(0, Math.round((req.now - Date.parse(act.created_at)) / 1000)) : null,   // 判斷交卷太快（課堂監看）
   };
-  await req.db.insert('quest_attempts', [attempt]);
-  await req.db.insert('attempt_items', items);
-  if (!rev && !prep && next) await req.setStatus(s.key, unit, stage, next);
+  const images = imgNames.length ? await req.ctx.images(imgNames) : {};
+  try { await req.db.insert('quest_attempts', [attempt]); } catch (e) { if (e instanceof DuplicateError) fail(SUBMITTING); throw e; }
+  try {
+    await req.db.insert('attempt_items', items);
+    if (!rev && !prep && next) await req.setStatus(s.key, unit, stage, next);
+    await req.db.delete('active_attempts', { org_id: req.orgId, student_key: s.key, id: act.id });
+  } catch (e) {
+    await undoSubmit(req, act.id).catch(x => console.error('收回成績失敗', x));
+    throw e;
+  }
   const countable = !(practice || rev || !GRADE_SCENES.includes(s.scene));
   if (countable) h.atts.push({ ...toAttempt({ ...attempt, at: req.iso }) });
   const lowMsg = `這次 ${score} 分，低於 ${req.coopBelow} 分，先不能繼續作答。`;
@@ -543,7 +556,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
     : next === ST.PASS && req.scoredStages(unit).at(-1) === stage ? MSG.lastPass : MSG[next];   // 最後一關沒有下一關（稽核 CTRL-07）
   return {
     attemptId: act.id, unit, stage, attemptNo: no, score, correct, total, pass, passed, mode, practice, kind, status: next, message, wrong, practiceOnly: prep && req.practiceOnly(unit, stage),
-    images: imgNames.length ? await req.ctx.images(imgNames) : {},
+    images,
     counted: countable ? countedOf(req, h, unit, stage) : null,
   };
 }

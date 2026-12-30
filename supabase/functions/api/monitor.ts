@@ -3,10 +3,10 @@
 // 學生：classCheck（每 10 秒，順便回報作答進度）、停筆畫面的題目、🙋 求助；同組已過關的組長／準組長／助教可以處理求助。
 import type { Row } from '../_shared/db.ts';
 import { type Question, type Stage, LETTERS, ST, STAGE_NAMES, clozeStem, isPractice, srcLabel } from '../_shared/core/index.ts';
-import { type Req, type Stu, SCENE, fail, gLabel, num } from './context.ts';
+import { type Req, type Stu, SCENE, fail, gLabel, num, polled } from './context.ts';
 import type { Me } from './student.ts';
 import {
-  type View, gradeOfCls, grouped, groupNum, liveFor, noU, person, pickView, requireTeacher, sortStudents, viewKey, viewParse, viewSeat, viewStudents, who,
+  type View, gradeOfCls, grouped, groupNum, liveFor, liveRowOf, noU, person, pickView, requireTeacher, sortStudents, viewKey, viewParse, viewSeat, viewStudents, who,
 } from './teacher.ts';
 
 const stageName = (s: string) => STAGE_NAMES[s as Stage] || s;
@@ -27,9 +27,10 @@ function inView(s: Stu, v: View) {
   if (v.scene === SCENE.EIGHTH) return s.scene === SCENE.EIGHTH && s.cls === v.cls;
   return s.scene === v.scene && s.sceneCls === v.cls;
 }
+const openMonitors = (req: Req) => req.db.select('monitor_sessions', { org_id: req.orgId, ended_at: null }, { order: [['started_at', 'desc']] });
 /** 學生目前所在的監看（沒結束、在本節課有效時數內） */
-async function monitorFor(req: Req, s: Stu) {
-  const rows = await req.db.select('monitor_sessions', { org_id: req.orgId, ended_at: null }, { order: [['started_at', 'desc']] });
+async function monitorFor(req: Req, s: Stu, rows?: Row[]) {
+  rows ||= await openMonitors(req);
   const limit = num(req.cfg, '本節課有效時數') * 3600_000;
   return rows.find(r => req.now - Date.parse(r.started_at) < limit && inView(s, viewParse(r.view))) || null;
 }
@@ -41,6 +42,7 @@ async function sessionRow(req: Req, id: unknown) {
 // ======================= 學生端 =======================
 /** 停筆例外（老師 2026-12-20）：已通過這題所在的關卡，而且寫過這題、最近一次答對（沒看答案） */
 async function exemptOf(req: Req, s: Stu, qid: string) {
+  await req.needBank();
   const q = req.bank.byId[qid];
   if (!q) return false;
   await req.progressOf([s.key]);
@@ -56,15 +58,19 @@ const canHelpRole = (req: Req, role: string) => req.isCoopRole(role) || req.isPr
  */
 export async function classCheck(req: Req, me: Me, a: Row) {
   const s = me.student || fail('請先完成綁定');
-  const lr = await liveFor(req, s.key);
+  // 全班共用 3 秒內讀過的「有沒有課堂練習、監看」
+  const [liveRow, mons] = await Promise.all([
+    polled(req.ctx, 'live:' + req.orgId, 3_000, () => liveRowOf(req)), polled(req.ctx, 'mon:' + req.orgId, 3_000, () => openMonitors(req)),
+  ]);
+  const lr = await liveFor(req, s.key, liveRow);
   const live = lr ? { liveId: lr.id, unit: lr.unit } : null;
+  const mon = await monitorFor(req, s, mons);
+  if (!mon) return { live, monitor: null, pause: null, help: null, helpQueue: [] };   // 沒開監看不用記進度
   if (a.attemptId && !me.impersonating) {
     const patch: Row = { seen_at: req.iso };
     if (a.answered !== undefined) { patch.answered = Math.max(0, Math.round(Number(a.answered) || 0)); if (a.changed) patch.answered_at = req.iso; }
     await req.db.update('active_attempts', { org_id: req.orgId, id: String(a.attemptId), student_key: s.key }, patch);
   }
-  const mon = await monitorFor(req, s);
-  if (!mon) return { live, monitor: null, pause: null, help: null, helpQueue: [] };
   const helps = await req.db.select('help_requests', { org_id: req.orgId, monitor_id: mon.id, resolved_at: null }, { order: [['at', 'asc']] });
   const mine = helps.find(h => h.student_key === s.key);
   let helpQueue: Row[] = [];
@@ -72,6 +78,7 @@ export async function classCheck(req: Req, me: Me, a: Row) {
     const mates = req.groupMembers(s.gk).filter(m => m.key !== s.key);
     const theirs = helps.filter(h => mates.some(m => m.key === h.student_key));
     if (theirs.length) {
+      await req.needBank();
       await req.progressOf([s.key]);
       helpQueue = theirs.filter(h => !h.stage || req.statusMap(s.key, h.unit)[h.stage as Stage] === ST.PASS).map(h => {
         const m = mates.find(x => x.key === h.student_key)!;

@@ -133,10 +133,11 @@ function MonitorLive({ id, onExit }: { id: string; onExit: () => void }) {
   const [tick, setTick] = useState(0);
   const reload = () => setTick(x => x + 1);
   useEffect(() => {
-    let stop = false;
+    let stop = false, busy = false;
     const load = async () => {
-      if (document.hidden && d) return;
-      try { const x = await call('monitorState', { id }); if (!stop) { setD(x); setErr(null); } } catch (e) { if (!stop) setErr(e); }
+      if (busy || (document.hidden && d)) return;   // 上一次還沒回來就不再問
+      busy = true;
+      try { const x = await call('monitorState', { id }); if (!stop) { setD(x); setErr(null); } } catch (e) { if (!stop) setErr(e); } finally { busy = false; }
     };
     load();
     const t = window.setInterval(() => { if (!d?.endedAt) load(); }, 10_000);

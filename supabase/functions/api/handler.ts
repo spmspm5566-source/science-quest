@@ -1,7 +1,7 @@
 // API 入口：驗證身分 → 找場域 → 依 action 分派。和 Supabase 無關的部分都在這裡，測試直接呼叫 handle()。
 import type { Row } from '../_shared/db.ts';
 import { IdentityError, findOrg } from '../_shared/identity.ts';
-import { type Ctx, Req, UserError, fail } from './context.ts';
+import { type Ctx, Req, UserError, fail, polled } from './context.ts';
 import * as S from './student.ts';
 import * as T from './teacher.ts';
 import * as D from './disputes.ts';
@@ -26,7 +26,7 @@ async function orgOf(req: Req, email: string) {
   let id;
   try { id = await findOrg(req.db, email); } catch (e) { if (e instanceof IdentityError) fail(e.message); throw e; }
   if (id.guest) { req.guest = true; req.guestRow = id.guest; }
-  return { orgId: id.orgId, teacher: id.teacher };
+  return { orgId: id.orgId, teacher: id.teacher, guest: !!id.guest };
 }
 
 async function meOf(req: Req, real: string, teacher: Row | null, as?: string): Promise<S.Me> {
@@ -69,6 +69,14 @@ export async function handle(ctx: Ctx, email: string, call: Call): Promise<{ ok:
     const real = norm(email);
     if (!real) fail('請先用學校的 Google 帳號登入');
     const req = new Req(ctx);
+    // 每 10 秒的 classCheck：走省資源的路（校外測試帳號要檢查須知，照一般流程）
+    if (call.action === 'classCheck') {
+      const id = await polled(ctx, 'who:' + real, ctx.pollCacheMs || 0, () => orgOf(req, real));
+      if (!req.guest && !id.guest) {
+        await req.load(id.orgId, true);
+        return { ok: true, data: await M.classCheck(req, await meOf(req, real, id.teacher, call.as), call.args || {}) };
+      }
+    }
     const { orgId, teacher } = await orgOf(req, real);
     await req.load(orgId);
     if (await T.ensureSchoolYear(req)) await req.load(orgId);   // 7/1 升年級後重讀名單
@@ -102,6 +110,7 @@ export async function handle(ctx: Ctx, email: string, call: Call): Promise<{ ok:
   } catch (e) {
     if (e instanceof UserError) return { ok: false, error: e.message };
     console.error(e);
+    if (/time(d )?-?out|TimeoutError|aborted/i.test(e instanceof Error ? e.name + e.message : String(e))) return { ok: false, error: '現在使用的人很多，伺服器來不及回應。請等 10 秒再試一次（寫過的答案都還在）' };
     return { ok: false, error: '系統發生錯誤，請稍後再試（' + (e instanceof Error ? e.message : String(e)) + '）' };
   }
 }

@@ -8,7 +8,13 @@ import { handle } from './handler.ts';
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 // 新版金鑰（sb_secret_…）；舊專案只有 service_role 時用它
 const KEY = Deno.env.get('SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const admin = createClient(URL_, KEY, { auth: { persistSession: false } });
+// 資料庫塞住時不要乾等兩分鐘：讀取 12 秒、寫入 25 秒沒回應就放棄，把連線讓出來（2026-12-30）
+const timedFetch: typeof fetch = (input, init) => {
+  const read = (init?.method || 'GET').toUpperCase() === 'GET';
+  const t = AbortSignal.timeout(read ? 12_000 : 25_000);
+  return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, t]) : t });
+};
+const admin = createClient(URL_, KEY, { auth: { persistSession: false }, global: { fetch: timedFetch }, db: { retry: false } });   // 不自動重試：塞車時重試只會更塞
 const db = supabaseDb(admin);
 
 const CORS = {
@@ -36,13 +42,29 @@ async function images(names: string[]) {
   return out;
 }
 
+// 登入驗證結果記 1 分鐘：每個請求都問一次 Auth 太重
+const verified = new Map<string, { email: string; exp: number }>();
+async function emailOf(jwt: string): Promise<string | null> {
+  const hit = verified.get(jwt);
+  if (hit && hit.exp > Date.now()) return hit.email;
+  const { data, error } = await admin.auth.getUser(jwt);
+  // 驗證服務沒回應不等於登入過期，不要叫學生重新登入
+  if (error && !(error.status && error.status >= 400 && error.status < 500)) throw error;
+  const email = data?.user?.email;
+  if (error || !email) return null;
+  if (verified.size > 500) verified.clear();
+  verified.set(jwt, { email, exp: Date.now() + 60_000 });
+  return email;
+}
+
 Deno.serve(async (r: Request) => {
   if (r.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (r.method !== 'POST') return json({ ok: false, error: '只接受 POST' }, 405);
   const jwt = (r.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-  const { data: u, error } = jwt ? await admin.auth.getUser(jwt) : { data: null, error: true };
-  if (error || !u?.user?.email) return json({ ok: false, error: '請先用學校的 Google 帳號登入（登入已過期請重新登入）' }, 401);
+  let email: string | null;
+  try { email = jwt ? await emailOf(jwt) : null; } catch (e) { console.error('登入驗證', e); return json({ ok: false, error: '現在使用的人很多，請等 10 秒再試一次' }, 503); }
+  if (!email) return json({ ok: false, error: '請先用學校的 Google 帳號登入（登入已過期請重新登入）' }, 401);
   let call: any;
   try { call = await r.json(); } catch { return json({ ok: false, error: '請求格式錯誤' }, 400); }
-  return json(await handle({ db, now: Date.now(), images }, u.user.email, call));
+  return json(await handle({ db, now: Date.now(), images, pollCacheMs: 20_000 }, email, call));
 });

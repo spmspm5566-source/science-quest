@@ -35,7 +35,8 @@ interface HelpQ { id: string; name: string; seat: string; stage: string; stageNa
 interface Check { live: Live | null; monitor: { id: string } | null; pause: Pause | null; help: { id: string } | null; helpQueue: HelpQ[] }
 
 /**
- * 課堂練習、課堂監看（停筆、求助）：每 10 秒 classCheck 一次（停筆中 5 秒）。
+ * 課堂練習、課堂監看（停筆、求助）：收到回覆後隔 10 秒再問 classCheck（停筆中 5 秒）。
+ * 上一次還沒回來就不再問；連不上就越隔越久（最多 1 分鐘），免得全班一起把伺服器塞住（2026-12-30）。
  * 作答中（paused）課堂練習只顯示提醒條，不打斷；停筆會蓋住作答畫面（已過關且這題答對的學生只顯示提示條）。
  */
 export function LiveWatcher({ initial, paused }: { initial: Live | null; paused: boolean }) {
@@ -46,23 +47,34 @@ export function LiveWatcher({ initial, paused }: { initial: Live | null; paused:
   const [cls, setCls] = useState<Check | null>(null);
   const openRef = useRef(false);
   const timer = useRef(0);
+  const busy = useRef(false), fails = useRef(0);
   const check = useRef<() => Promise<void>>(async () => {});
   check.current = async () => {
-    if (document.hidden) return;
+    if (document.hidden || busy.current) return;
+    busy.current = true;
     const args: Record<string, unknown> = {};
     if (quizNow.attemptId) Object.assign(args, { attemptId: quizNow.attemptId, answered: quizNow.answered, changed: quizNow.answered !== quizNow.sent });
     try {
-      const r = await call<Check>('classCheck', args);
-      if (args.attemptId) quizNow.sent = args.answered as number;
+      const r = await call<Check>('classCheck', args, { timeoutMs: 20_000 });
+      fails.current = 0;
+      // 沒開監看時伺服器不記進度：先不當作已回報，開了監看再補
+      if (args.attemptId && r.monitor) quizNow.sent = args.answered as number;
       if (!openRef.current) setLive(r.live);   // 課堂練習開著時不換題（送出後 live 會變空，結果要留著看），但停筆照樣要收到
       setCls(r); setHelpNow({ monitor: !!r.monitor, help: !!r.help });
-    } catch { /* 網路不穩時下次再試 */ }
+    } catch { fails.current++; /* 網路不穩時下次再試 */ }
+    finally { busy.current = false; }
   };
   const pausing = !!cls?.pause;
   useEffect(() => {
-    check.current();
-    const t = window.setInterval(() => check.current(), pausing ? 5_000 : 10_000);
-    return () => clearInterval(t);
+    let t = 0, gone = false;
+    const loop = async () => {
+      await check.current();
+      if (gone) return;
+      const base = Math.min(60_000, (pausing ? 5_000 : 10_000) * 2 ** Math.min(fails.current, 3));
+      t = window.setTimeout(loop, base * (0.85 + Math.random() * 0.3));   // 稍微錯開，不要全班同一秒問
+    };
+    loop();
+    return () => { gone = true; clearTimeout(t); };
   }, [pausing]);
   useEffect(() => {
     nudge = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => check.current(), 2_000); };

@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { MOCK, call, currentEmail, getAs, onAuthChange, setAs, signIn, signOut } from './api.ts';
 import type { InitData } from './types.ts';
 import { Btn, Card, ErrorBox, Input, Loading, Muted, UiProvider, errMsg, useLoad } from './ui.tsx';
+import { FirstLoginNote, QrButton } from './QrCode.tsx';
 import { Onboard } from './student/Onboard.tsx';
 import { StudentApp } from './student/StudentApp.tsx';
 // 老師後台分開打包：學生的平板、手機不用下載
@@ -66,6 +67,8 @@ function Login({ onDone }: { onDone: () => void }) {
           </form>
         </>}
         {err && <p className="mt-3 text-red-700">{err}</p>}
+        <QrButton className="mt-3 w-full" />
+        <FirstLoginNote className="mt-4" />
       </Card>
     </div>
   );
@@ -79,7 +82,7 @@ function Main({ email, onLogout }: { email: string; onLogout: () => void }) {
   const st = d?.me.student;
   const who = st ? `${st.cls}班 ${st.seat} 號 ${st.name}・${st.sceneLabel || st.scene}${st.group ? '・第 ' + st.group + ' 組' : ''}${st.role ? '（' + st.role + '）' : ''}`
     : d?.me.isTeacher ? '老師' + (d.me.teacherName && d.me.teacherName !== '老師' ? ' ' + d.me.teacherName : '') : email;
-  const right = <Btn small kind="plain" onClick={onLogout}>登出</Btn>;
+  const right = <div className="flex gap-1.5 sm:gap-2"><QrButton small /><Btn small kind="plain" onClick={onLogout}>登出</Btn></div>;
   const banner = asId ? (
     <div className="flex flex-wrap items-center gap-2 bg-amber-100 px-4 py-1.5 text-sm text-amber-900">
       老師測試模式：目前以 {st?.name || '學生'} 的身分操作，作答會寫入這位學生的紀錄。
