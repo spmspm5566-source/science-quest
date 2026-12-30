@@ -33,7 +33,7 @@ export function Grades() {
       </div>
       <Muted className="mt-2">每個小單元一筆平時成績＝保底分＋級距 × 表現比例。各關保底 {d.bases.join('、')}、級距 {d.spans.join('、')}；表現權重（{d.stages.map((s: string, i: number) => stageName(s) + ' ' + d.perf[i]).join('、')}）。滑過或點分數可以看算法。</Muted>
       {d.noTop?.units.length > 0 && <Muted className="mt-1">{stageName('L5')}沒有題目、或題目太少只供練習的單元，最後一關是{stageName('L3')}，通過可得 {d.noTop.base}～100 分：{d.noTop.units.join('、')}。</Muted>}
-      {recites.length > 0 && <Muted className="mt-1">📖 背誦另成一筆平時成績：第 1 次及格＝原分數；補考才及格最高 70 分；還沒及格顯示目前最高分（紅字，要補考）。</Muted>}
+      {recites.length > 0 && <Muted className="mt-1">📖 背誦另成一筆平時成績：第 1 次及格＝原分數；補考才及格，最高算到該單元的及格分（{[...new Set(recites.map(r => r.pass))].join('、')} 分）；還沒及格顯示目前最高分（紅字，要補考）。</Muted>}
       {reviews.length > 0 && <Muted className="mt-1">📘 大單元複習另成一筆「複習成績」，不算進上面的小單元平時成績：各關保底 {d.reviewRule.bases.join('、')}、級距 {d.reviewRule.spans.join('、')}、表現權重 {d.reviewRule.names.map((n: string, i: number) => n + ' ' + d.reviewRule.perf[i]).join('、')}（設定頁可改「複習成績保底」「複習成績級距」「複習表現權重」）。綜合複習改成自由練習、不計分。</Muted>}
     </Card>
     <Card title={`成績（${d.rows.length} 人）`}>

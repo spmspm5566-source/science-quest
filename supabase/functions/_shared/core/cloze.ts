@@ -1,5 +1,5 @@
 // L0 背誦（2026-12-16 老師決定）：學習單填充。每一格是一題（form＝cloze），題幹是整句，{{答案}} 標出句子裡所有格子。
-// 學生先看整份背誦內容，再考從全部格子抽出的 20 或 25 格；70 分及格，補考通過最高採計 70 分。
+// 學生先看整份背誦內容，再考從全部格子抽出的 20 或 25 格；及格分數看各單元設定（第 7 章 70、二上第 6 章 90），補考通過最高採計到及格分。
 import type { Attempt, Question } from './types.ts';
 import { ST } from './types.ts';
 import { shuffle } from './util.ts';
@@ -206,7 +206,7 @@ export function reciteSheet(pool: Question[]) {
 }
 
 /**
- * 背誦採計分數（老師 2026-12-16）：第 1 次就及格＝第 1 次分數；補考才及格＝最高算到及格分（70）；
+ * 背誦採計分數（老師 2026-12-16）：第 1 次就及格＝第 1 次分數；補考才及格＝最高算到及格分；
  * 還沒及格＝目前最高分（要補考）。
  */
 export function reciteGrade(xs: Pick<Attempt, 'at' | 'score' | 'passed' | 'statusAfter'>[], passLine: number): StageGrade | null {

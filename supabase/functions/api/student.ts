@@ -57,7 +57,7 @@ export function lowLocked(req: Req, h: History, unit: string, stage: string) {
   const last = h.of(unit, stage).filter(a => !isPractice(a.kind)).at(-1);
   return !!last && !last.passed && last.score < req.coopBelow;
 }
-/** L0 背誦用自己的採計規則（補考及格最高 70），其他關用 stageGrade */
+/** L0 背誦用自己的採計規則（補考及格最高算到及格分），其他關用 stageGrade */
 export const gradeOf = (stage: string) => (stage === RECITE ? reciteGrade : stageGrade);
 
 // ---------- 身分 ----------
@@ -456,7 +456,7 @@ const MSG: Record<string, string> = {
   practiceOnly: '練習完成！這個單元的高層次題目比較少，只提供練習：不記分、不影響過關和平時成績，可以一直練習。',
   review: '綜合複習完成！答錯的題目會列入各單元的「錯題加強」。',
   recitePass: '背誦及格！下一關已經解鎖。',
-  reciteRetry: '還沒及格：先看下面寫錯的格子，再回「背誦內容」背熟，然後補考（會換一批格子，這次錯的會優先出）。補考及格最高採計 70 分。',
+  reciteRetry: '還沒及格：先看下面寫錯的格子，再回「背誦內容」背熟，然後補考（會換一批格子，這次錯的會優先出）。',
 };
 const MODE: Record<string, 'solo' | 'helped'> = { '獨立完成': 'solo', '被協助': 'helped', solo: 'solo', helped: 'helped' };
 
@@ -551,7 +551,7 @@ async function gradeAndSave(req: Req, s: Stu, act: Active, answers: Row, mode: '
   const lowMsg = `這次 ${score} 分，低於 ${req.coopBelow} 分，先不能繼續作答。`;
   const message = next === ST.COOP && score < req.coopBelow
     ? lowMsg + (stage === RECITE ? '請回「背誦內容」背熟，' : '請看懂下面錯題的答案和說明，') + (s.gk ? '和小組共學，再請組長（或老師）確認後才能再挑戰' : '再請老師確認後才能再挑戰') + (stage === RECITE ? '。' : '（錯題會優先出現）。')
-    : stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry)
+    : stage === RECITE && !practice ? (passed ? (next === ST.PASS ? MSG.recitePass : MSG[next]) : MSG.reciteRetry + '補考及格最高採計 ' + req.passScore(unit, RECITE) + ' 分。')
     : practice ? MSG[prep && req.practiceOnly(unit, stage) ? 'practiceOnly' : kind] : next === ST.RETRY ? (s.scene === SCENE.EIGHTH ? MSG.retryEighth : MSG.retry)
     : next === ST.PASS && req.scoredStages(unit).at(-1) === stage ? MSG.lastPass : MSG[next];   // 最後一關沒有下一關（稽核 CTRL-07）
   return {
