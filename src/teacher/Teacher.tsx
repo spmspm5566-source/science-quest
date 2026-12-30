@@ -14,7 +14,6 @@ import { History } from './History.tsx';
 import { Settings } from './Settings.tsx';
 import { Disputes } from './Disputes.tsx';
 import { Monitor } from './Monitor.tsx';
-import { Sim398 } from './Sim398.tsx';
 
 const TABS = [
   ['progress', '闖關進度'], ['monitor', '課堂監看'], ['period', '本節課'], ['analysis', '題目分析'], ['disputes', '答案疑義'], ['roster', '名單分組'], ['papers', '組卷練習'],
@@ -46,7 +45,7 @@ export function Teacher({ shell, onImpersonate }: { shell: (tabs: ReactNode, bod
   const tabs = TABS.map(([k, n]) => <Tab key={k} on={tab === k} onClick={() => { setTab(k); keep('t-tab', k); window.scrollTo(0, 0); }}>
     {n}{k === 'disputes' && pending > 0 && <span className="ml-1 rounded-full bg-bad px-1.5 text-xs font-bold text-white">{pending}</span>}</Tab>);
   const body = {
-    progress: <Progress />, monitor: <Monitor />, analysis: <Analysis />, disputes: <Disputes onCount={setPending} />, period: <><Sim398 /><Period /></>, roster: <RosterTab />, papers: <Papers />,
+    progress: <Progress />, monitor: <Monitor />, analysis: <Analysis />, disputes: <Disputes onCount={setPending} />, period: <Period />, roster: <RosterTab />, papers: <Papers />,
     grades: <Grades />, spectrum: <Spectrum />, history: <History />, settings: <Settings />,
   }[tab];
   return (
