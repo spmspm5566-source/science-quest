@@ -1,6 +1,6 @@
 // 課堂即時監看（規格 docs/課堂即時監看.md）：老師選班級＋單元按「開始監看」，每 10 秒更新
 // 關卡分布、提醒、錯題排行（點題目開講解畫面，可全班停筆）、個人狀態、小組卡片牆與排行榜；結束時存成課堂紀錄。
-// 平板常鏡像投影：功能列按鈕切換「顯示姓名／隱藏姓名（只顯示組別座號）」（老師 2026-12-20：不另外用手機看姓名）。
+// 平板常鏡像投影：預設顯示姓名，功能列按鈕可改成只顯示組別座號（老師 2026-12-20、2026-12-30）。
 import { useEffect, useState, type ReactNode } from 'react';
 import { call } from '../api.ts';
 import { Btn, Card, ErrorBox, Loading, Muted, cx, errMsg, fmtTime, stageName, useLoad, useUi, Rich } from '../ui.tsx';
@@ -10,14 +10,14 @@ import { Lecture } from './Analysis.tsx';
 type NameMode = 'name' | 'seat';
 type Who = { key?: string; name: string; group?: string; seat?: number };
 const NAME_NEXT: Record<NameMode, NameMode> = { name: 'seat', seat: 'name' };
-const savedMode = (): NameMode => (localStorage.getItem('mon-names') === 'name' ? 'name' : 'seat');
-const NAME_LABEL: Record<NameMode, string> = { name: '👀 姓名顯示中', seat: '🙈 姓名已隱藏' };
+/** 預設顯示姓名（老師 2026-12-30：只看座號認不出是誰）；投影時可按按鈕隱藏 */
+const savedMode = (): NameMode => (localStorage.getItem('mon-names2') === 'seat' ? 'seat' : 'name');
+const NAME_LABEL: Record<NameMode, string> = { name: '🙈 隱藏姓名', seat: '👀 顯示姓名' };
 const groupText = (g?: string) => (!g ? '' : /班$/.test(g) ? g : `第${g}組`);
 function maskOf(mode: NameMode) {
   return (p: Who) => {
     const g = groupText(p.group);
-    if (mode === 'name') return [g, p.name].filter(Boolean).join(' ');
-    return [g, p.seat ? p.seat + '號' : ''].filter(Boolean).join(' ') || '一位同學';
+    return [g, p.seat ? p.seat + '號' : '', mode === 'name' ? p.name : ''].filter(Boolean).join(' ') || '一位同學';
   };
 }
 function usePhone() {
@@ -66,7 +66,7 @@ function MonitorHome({ onOpen }: { onOpen: (id: string) => void }) {
   return <>
     <Card title="📡 課堂即時監看">
       <ViewBar views={d.views} view={d.view} units={d.units} unit={d.unit} right={<Btn disabled={busy || !d.unit} onClick={start}>▶ 開始監看</Btn>} />
-      <Muted>按「開始監看」後，只統計之後的作答，每 10 秒自動更新。平板鏡像投影時，按監看畫面上方的「👀／🙈」按鈕切換要不要顯示學生姓名（隱藏時只顯示組別座號）。</Muted>
+      <Muted>按「開始監看」後，只統計之後的作答，每 10 秒自動更新。平板鏡像投影時，如果不想讓學生看到姓名，按監看畫面上方的「🙈 隱藏姓名」，就只顯示組別座號。</Muted>
     </Card>
     {d.open.length > 0 && (
       <Card title="進行中的監看">
@@ -126,7 +126,7 @@ function MonitorLive({ id, onExit }: { id: string; onExit: () => void }) {
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState<unknown>(null);
   const [mode, setModeS] = useState<NameMode>(savedMode);
-  const setMode = (m: NameMode) => { setModeS(m); localStorage.setItem('mon-names', m); };
+  const setMode = (m: NameMode) => { setModeS(m); localStorage.setItem('mon-names2', m); };
   const lay = usePhone();
   const [stage, setStage] = useState('');
   const [qid, setQid] = useState('');
@@ -237,7 +237,7 @@ function MonitorLive({ id, onExit }: { id: string; onExit: () => void }) {
       )) : <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
         {people.map((p: any) => (
           <div key={p.key} className={cx('rounded-xl border-2 px-2.5 py-1.5', STATE[p.state].card, p.state === 'doing' && p.online === false && 'opacity-60')}>
-            <b className="block truncate">{mask(p)}</b>
+            {mode === 'name' ? <><b className="block truncate">{p.name}</b><span className="block truncate text-xs text-muted">{maskOf('seat')(p)}</span></> : <b className="block truncate">{mask(p)}</b>}
             <span className="block text-sm">{STATE[p.state].label}</span>
             <span className="block truncate text-xs text-muted">{stateText(p)}</span>
           </div>
@@ -268,7 +268,7 @@ function MonitorLive({ id, onExit }: { id: string; onExit: () => void }) {
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {g.members.map((m: any) => (
                 <span key={m.key} title={STATE[m.state].label} className="flex items-center gap-1 rounded-full bg-slate-50 py-0.5 pl-1 pr-2 text-sm">
-                  <i className={cx('h-3.5 w-3.5 rounded-full', STATE[m.state].dot)} />{mode === 'name' ? m.name : m.seat + '號'}
+                  <i className={cx('h-3.5 w-3.5 rounded-full', STATE[m.state].dot)} />{mode === 'name' ? m.seat + ' ' + m.name : m.seat + '號'}
                 </span>
               ))}
             </div>
