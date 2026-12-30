@@ -3,6 +3,7 @@
 // 新單元要先逐句設計選項，再把單元加進 UNITS（共用選項不會自動套到沒看過的單元）。
 
 import { CELL6 } from './clozeChoices6.ts';
+import { CELL82 } from './clozeChoices82.ts';
 
 export const CHOICE_UNITS = new Set(['0701', '0702', '0703']);
 
@@ -60,7 +61,7 @@ const SENT: Record<string, string[][]> = {
 
 /** 找這一格的選項組（還沒排順序）；沒有設計過回 undefined */
 export function choiceSet(unit: string, sent: string, ans: string, stem: string, id = ''): string[] | undefined {
-  if (CELL6[id]) return CELL6[id];   // 二上第 6 章：每一格都寫好選項
+  if (CELL6[id] || CELL82[id]) return CELL6[id] || CELL82[id];   // 二上第 6 章、二下：每一格都寫好選項
   if (!CHOICE_UNITS.has(unit)) return undefined;
   if (stem.includes('[[公轉:')) return ans.length === 1 ? ['A', 'B', 'C', 'D'] : ['ABC', 'BCD', 'CDA', 'DAB'];
   return [...(SENT[sent] || []), ...COMMON].find(s => s.includes(ans));
