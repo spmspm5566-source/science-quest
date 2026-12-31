@@ -38,9 +38,10 @@ export function prepareBank(rows: Question[], cfg: BankConfig = DEFAULT_BANK_CON
     if (p) { q.form = 'word_bank'; q.wordAnswers = p; q.autoPaper = true; }
   });
   // 找不到干擾詞卡（詞卡＝答案，例如 0703H-228）就不當詞庫題，維持原本的簡答、不自動組卷
+  const words = out.filter(q => q.wordAnswers);   // 干擾詞只會從詞庫題找：不用每題都翻整個題庫
   if (cfg.wordBank) out.forEach((q, i) => {
     if (q.form !== 'word_bank' || rows[i].form === 'word_bank') return;
-    if (wordChips(q, out).length <= unique(q.wordAnswers!).length) {
+    if (wordChips(q, words).length <= unique(q.wordAnswers!).length) {
       q.form = rows[i].form; q.wordAnswers = undefined; q.autoPaper = rows[i].autoPaper;
     }
   });

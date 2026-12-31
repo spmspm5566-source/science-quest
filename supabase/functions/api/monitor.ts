@@ -43,6 +43,7 @@ async function sessionRow(req: Req, id: unknown) {
 /** 停筆例外（老師 2026-12-20）：已通過這題所在的關卡，而且寫過這題、最近一次答對（沒看答案） */
 async function exemptOf(req: Req, s: Stu, qid: string) {
   await req.needBank();
+  await req.needQuestions([qid]);
   const q = req.bank.byId[qid];
   if (!q) return false;
   await req.progressOf([s.key]);
@@ -95,6 +96,7 @@ export async function classPauseQ(req: Req, me: Me) {
   const s = me.student || fail('請先完成綁定');
   const mon = await monitorFor(req, s);
   const qid = mon?.pause?.qid || fail('老師已經結束講解了');
+  await req.needQuestions([qid]);
   const q = req.bank.byId[qid] || fail('題庫找不到這題');
   const options = q.form === 'single' ? q.options.map((o, i) => ({ letter: LETTERS[i], text: o.text, imgs: o.images })) : [];
   return {
@@ -149,6 +151,7 @@ type State = 'doing' | 'pass' | 'fail' | 'coop' | 'idle';
 /** 監看的完整狀態（每 10 秒讀一次；結束時存成課堂紀錄） */
 async function stateOf(req: Req, row: Row) {
   const v = viewParse(row.view), unit = String(row.unit), since = String(row.started_at), sinceMs = Date.parse(since);
+  await req.addUnits([unit]);   // 單元後來關閉了，課堂紀錄仍要看得到
   const stages = req.stagesOf(unit);
   const students = sortStudents(req, (await viewStudents(req, v)).filter(r => r.email), v);
   const keys = students.map(x => viewKey(x.r, v));
@@ -295,7 +298,7 @@ export async function monitorStart(req: Req, me: Me, a: Row) {
   const pv = await pickView(req, a.view);
   if (!pv.v || pv.view !== String(a.view)) fail('請選一個班級');
   const unit = String(a.unit || '');
-  if (!req.stagesOf(unit).length) fail('請選擇單元');
+  if (!req.openFor(unit, gradeOfCls(pv.v!.cls))) fail('請選擇開放中的單元');
   // 同一個班只能有一場：之前沒按結束的先結束並存紀錄
   for (const old of await req.db.select('monitor_sessions', { org_id: req.orgId, view: pv.view, ended_at: null })) await endRow(req, old);
   const id = crypto.randomUUID();

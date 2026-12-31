@@ -59,6 +59,8 @@ export async function setup() {
     const answers = Object.fromEntries(Object.keys(good).map((id, i) => [id, i < n ? good[id] : bad[id]]));
     return ok(email, 'submit', { attemptId: p.attemptId, answers, mode: '獨立完成' });
   }
+  // UNIT_OPEN=1：假裝老師已經用過「單元開放」頁（照目前預設開放），整套測試在兩種模式都要過
+  if (process.env.UNIT_OPEN) await ok(TEACHER, 'setUnitOpen', { grade: 3, units: ['0401'], open: true });
   const rosterId = async (cls: string, seat: string) => (await db.select('roster', { cls, seat }))[0].id as string;
   return { db, bank, clock, call, ok, err, answersFor, play, rosterId };
 }

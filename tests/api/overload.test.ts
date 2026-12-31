@@ -31,14 +31,14 @@ describe.skipIf(!hasData)('課堂塞車的保護', () => {
     await Promise.all(Array.from({ length: 10 }, () => bankFor(db, { ...DEFAULT_CONFIG }, 1_000_000)));
     expect(n()).toBe(1);
     await Promise.all(Array.from({ length: 10 }, () => bankFor(db, { ...DEFAULT_CONFIG }, 1_000_000 + 6 * 60_000)));
-    expect(n()).toBe(2);
+    await expect.poll(n).toBe(2);   // 背景更新：先讀單元開放設定，再讀題目
     dropBankCache();
   });
   it('題庫讀取失敗不會留住，下一次會重讀', async () => {
     dropBankCache(); failOn = 'select questions';
     await expect(bankFor(db, { ...DEFAULT_CONFIG }, 1)).rejects.toThrow();
     failOn = '';
-    expect((await bankFor(db, { ...DEFAULT_CONFIG }, 2)).bank.length).toBeGreaterThan(1000);
+    expect((await bankFor(db, { ...DEFAULT_CONFIG }, 2)).bank.length).toBeGreaterThan(process.env.UNIT_OPEN ? 100 : 1000);   // 用過「單元開放」頁就不先載入各單元
   });
   it('classCheck 不讀題庫；快取期間沒開監看就不再查資料庫，過期會重讀', async () => {
     dropBankCache(); calls.length = 0;

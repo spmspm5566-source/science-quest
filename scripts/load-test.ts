@@ -14,6 +14,11 @@ import { importAll } from './import-lib.ts';
 
 const FN = path.resolve(process.argv[2] || 'supabase/functions'), OLD = process.argv[3] === 'old', N = Number(process.argv[4]) || 30;
 const DATA = path.resolve(import.meta.dirname, '../../系統/部署資料/新版匯入');
+/** LOAD_DATA＝題庫資料夾、LOAD_OPEN＝單元開放設定（JSON）：試不同開放量（老師 2026-12-31） */
+const BANK = process.env.LOAD_DATA ? path.resolve(process.env.LOAD_DATA) : DATA;
+const OPEN = process.env.LOAD_OPEN ? JSON.parse(process.env.LOAD_OPEN) as { open: Record<string, string[]>; past: string[] } : null;
+const openUnits = new Set(OPEN ? Object.values(OPEN.open).flat() : []);
+const UNITS = (process.env.LOAD_UNIT || '0401').split(',');   // 逗號分開：學生輪流分到不同單元
 const read = (n: string) => JSON.parse(fs.readFileSync(path.join(DATA, n + '.json'), 'utf8'));
 const D = 'school.test', T = 'teacher@' + D, RUN = 80_000, BASE = Date.parse('2026-12-14T02:00:00Z');
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -26,17 +31,22 @@ const boot = async () => ({ served: 0, handle: (await import(pathToFileURL(path.
 const raw: any = pgliteDb(await newPg());
 const roster = read('roster').filter((r: any) => r.cls === '303').slice(0, 1);
 const all = [...Array(N)].map((_, i) => ({ ...roster[0], cls: '303', seat: String(i + 1), name: '學生' + (i + 1) }));
-await importAll(raw, { units: read('units'), unit_stages: read('unit_stages'), review_members: read('review_members'), concepts: read('concepts'), misconceptions: read('misconceptions'), questions: read('questions'), question_templates: read('question_templates'), roster: all } as any, { name: '測', domain: D, ownerEmail: T });
-const questions = await raw.select('questions', { status: 'PUBLISHED' }, { order: [['id', 'asc']] });
-const qMB = JSON.stringify(questions).length / 1e6;
+const bankOf = (n: string) => JSON.parse(fs.readFileSync(path.join(BANK, n + '.json'), 'utf8'));
+const reviewsOf = new Set(bankOf('review_members').map((r: any) => r.review));
+const qs = bankOf('questions').filter((x: any) => !OPEN || openUnits.has(x.unit) || reviewsOf.has(x.unit));
+await importAll(raw, { units: bankOf('units'), unit_stages: bankOf('unit_stages'), review_members: bankOf('review_members'), concepts: bankOf('concepts'), misconceptions: bankOf('misconceptions'), questions: qs, question_templates: bankOf('question_templates'), roster: all } as any, { name: '測', domain: D, ownerEmail: T });
+if (OPEN) await raw.insert('settings', [{ org_id: (await raw.select('organizations'))[0].id, key: '單元開放', value: JSON.stringify(OPEN) }]);
+const cached = new Map<string, any[]>();   // 題目不會變：同一種查詢只真的讀一次，時間另外模擬
 const warm = await boot();
 const direct = async (e: string, action: string, args = {}) => { const r = await warm.handle({ db: raw, now: BASE, images: async () => ({}) }, e, { action, args }); if (!r.ok) throw new Error(action + r.error); return r.data; };
+if (OPEN) await direct(T, 'openHome');   // 備好關卡清單（正式站是老師開放單元時就存好）
 for (let i = 1; i <= N; i++) await direct(`s${i}@${D}`, 'bind', { cls: '303', seat: String(i) });
 await direct(T, 'approveAll');
 for (let i = 1; i <= N; i++) await direct(`s${i}@${D}`, 'setGroup', { group: String(1 + i % 6), role: i <= 6 ? '組長' : '組員' });
 
 // ---- 資料庫 ----
 const t0 = Date.now(), el = () => Date.now() - t0;
+let loaded = 0;
 let used = 0, queries = 0, mb = 0, maxWait = 0;
 const q: (() => void)[] = [];
 const acquire = () => new Promise<void>((ok, no) => {
@@ -58,7 +68,14 @@ const once = (cost: number, limit = 12_000) => {
   return Promise.race([p, sleep(limit).then(() => { throw new Error('TimeoutError: Signal timed out.'); })]);
 };
 const db: any = new Proxy(raw, { get: (o, k: string) => async (...a: any[]) => {
-  if (k === 'select' && a[0] === 'questions') { for (let i = 0; i < 4; i++) { mb += qMB / 4; await once(60); } return questions; }
+  if (k === 'select' && a[0] === 'questions') {
+    const key = JSON.stringify(a);
+    if (!cached.has(key)) cached.set(key, await raw.select(...a));
+    const rows = cached.get(key)!, pages = Math.floor(rows.length / 1000) + 1;
+    loaded = Math.max(loaded, rows.length);
+    for (let i = 0; i < pages; i++) { mb += JSON.stringify(rows.slice(i * 1000, i * 1000 + 1000)).length / 1e6; await once(60); }
+    return rows;
+  }
   await once(a[0] === 'roster' ? 3 : 1, k === 'select' ? 12_000 : 25_000);
   return o[k](...a);
 } });
@@ -97,13 +114,13 @@ const student = async (i: number) => {
   if (OLD) { const t = setInterval(() => { call(e, 'classCheck'); }, 10_000); setTimeout(() => clearInterval(t), RUN - el()); }
   else (async () => { let f = 0; while (el() < RUN) { await sleep(Math.min(60_000, 10_000 * 2 ** Math.min(f, 3)) * (0.85 + Math.random() * 0.3)); if (el() < RUN) f = (await call(e, 'classCheck')).ok ? 0 : f + 1; } })();
   await sleep(1_000 + Math.random() * 2_000);
-  const p = await retry(e, 'start', { unit: '0401', stage: 'L1' });
+  const p = await retry(e, 'start', { unit: UNITS[i % UNITS.length], stage: 'L1' });
   if (!p) return;
   await sleep(Math.max(0, 25_000 + Math.random() * 30_000 - el()));   // 交卷分散在第 25～55 秒，含資料庫變慢的時候
   if (await retry(e, 'submit', { attemptId: p.attemptId, answers: {}, mode: '獨立完成' })) submitted++;
 };
 await Promise.race([Promise.all([...Array(N)].map((_, i) => student(i + 1))).then(() => sleep(Math.max(0, RUN - el()))), sleep(RUN + 2_000)]);
-console.log(`【${OLD ? '修正前' : '修正後'}】${N} 人，${Math.round(el() / 1000)} 秒：資料庫查詢 ${queries} 次、讀 ${mb.toFixed(0)} MB、最多同時 ${peak} 個請求、排隊等連線最多 ${maxWait}、資料庫工作量 ${(cpuMs / 1000).toFixed(1)} 秒、後端開機 ${boots - 1} 次、交卷成功 ${submitted}/${N}`);
+console.log(`【${OLD ? '修正前' : '修正後'}】${N} 人、開放 ${loaded} 題，${Math.round(el() / 1000)} 秒：資料庫查詢 ${queries} 次、讀 ${mb.toFixed(0)} MB、最多同時 ${peak} 個請求、排隊等連線最多 ${maxWait}、資料庫工作量 ${(cpuMs / 1000).toFixed(1)} 秒、後端開機 ${boots - 1} 次、交卷成功 ${submitted}/${N}`);
 for (const [a, l] of Object.entries(lat)) for (const [w, x, y] of [['變慢前', 0, 15], ['變慢中', 15, 40], ['恢復後', 40, 99]] as const) {
   const v = l.filter(z => z.at >= x * 1000 && z.at < y * 1000).sort((m, n) => m.ms - n.ms);
   if (v.length) console.log(`  ${a} ${w}：${v.length} 次、失敗 ${v.filter(z => !z.ok).length}、一半在 ${(v[v.length >> 1].ms / 1000).toFixed(1)} 秒內、最久 ${(v.at(-1)!.ms / 1000).toFixed(1)} 秒`);

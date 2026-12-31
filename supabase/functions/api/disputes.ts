@@ -31,6 +31,7 @@ export async function dispute(req: Req, me: Me, a: Row) {
   const [old] = await req.db.select('answer_disputes', { org_id: req.orgId, attempt_id: attemptId, question_id: qid });
   if (old) fail('這題已經提出過疑義（' + STATUS_LABEL[old.status as string] + '）');
   const [att] = await req.db.select('quest_attempts', { org_id: req.orgId, id: attemptId }, { columns: 'unit,stage' });
+  await req.needQuestions([qid]);
   const stem = stemOf(req, qid) || String(a.stem || '').slice(0, 500);
   await req.db.insert('answer_disputes', [{
     id: crypto.randomUUID(), org_id: req.orgId, at: req.iso, student_key: s.key, name: s.name, cls: s.cls, seat: s.seat,
@@ -63,6 +64,8 @@ export async function teacherDisputes(req: Req, me: Me, a: Row) {
     const xs = await req.db.select('attempt_items', { org_id: req.orgId, question_id: r.question_id, given: r.given, is_correct: false }, { columns: 'attempt_id,peeked' });
     same[r.id as string] = xs.filter(x => !x.peeked && x.attempt_id !== r.attempt_id).length;
   }
+  // 待審的題目如果在已關閉的單元，補讀題目才看得到詳解
+  await req.needQuestions(list.filter(x => x.status === 'pending').map(x => String(x.question_id)));
   const pending = want === 'pending' ? list.length : (await req.db.select('answer_disputes', { org_id: req.orgId, status: 'pending' }, { columns: 'id' })).length;
   return {
     pending,
@@ -117,6 +120,7 @@ export async function regrade(req: Req, attemptId: string, qid: string): Promise
   if (!att) return false;
   await req.db.update('attempt_items', { org_id: req.orgId, id: item.id }, { is_correct: true, misconception: '' });
   const kind = att.kind as Kind, unit = String(att.unit), stage = String(att.stage);
+  await req.needMeta([unit]);   // 單元已關閉也能改判
   const total = Number(att.total), correct = Math.min(total, Number(att.correct) + 1);
   const score = total ? Math.round(correct / total * 100) : 0;
   const passed = kind === 'review' ? !!att.passed : score >= req.passScore(unit, stage);

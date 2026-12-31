@@ -74,6 +74,10 @@ function bankWith(req: Req, act: Active): Record<string, Question> {
   const gen = act.generated || {};
   return Object.keys(gen).length ? { ...req.bank.byId, ...gen } : req.bank.byId;
 }
+/** 卷子裡的題目都要在：寫到一半單元被關閉，仍然可以看提示、交卷 */
+async function needPaper(req: Req, act: Active) {
+  await req.needQuestions((act.question_ids as string[]).filter(id => !(act.generated || {})[id]));
+}
 async function conceptFigs(req: Req, code: string) {
   const names = req.bank.concepts[code]?.figures || [];
   if (!names.length) return [];
@@ -213,6 +217,8 @@ export async function init(req: Req, me: Me, real: string) {
     History.load(req, s.key), req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key }),
   ]);
   const canCoop = !!s.gk && req.canCoop(s, mates);
+  // 數錯題要看題目：只讀有錯題、而且有過關關卡的單元
+  await req.addUnits(units.filter(u => h.dets.some(d => d.unit === u && !d.correct) && Object.values(req.statusMap(s.key, u)).includes(ST.PASS)));
   const coopers = (unit: string, st: Stage) => mates.filter(m => req.canCoop(m, mates) && req.statusMap(m.key, unit)[st] === ST.PASS).map(m => m.name);
   out.units = units.map(u => {
     const sm = req.statusMap(s.key, u);
@@ -339,6 +345,8 @@ export async function commonIds(req: Req, unit: string, stage: Stage, n: number,
 export async function start(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const unit = String(a.unit), stage = String(a.stage) as Stage, wantKind = String(a.kind || '');
+  if (req.isClosed(unit, req.gradeOf(s))) fail('「' + req.unitName(unit) + '」目前沒有開放，請重新整理闖關地圖');
+  await req.addUnits([unit]);
   if (!req.stagesOf(unit).includes(stage)) fail('沒有這個關卡：' + req.unitName(unit) + ' ' + stageName(stage));
   const h = await History.load(req, s.key);
   const [old] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, unit, stage });
@@ -395,8 +403,10 @@ async function startRecite(req: Req, s: Stu, unit: string, n: number, h: History
 
 /** 背誦內容（整份學習單，答案標出來）：單元有 L0 就可以看 */
 export async function recite(req: Req, me: Me, a: Row) {
-  requireStudent(me, true);
+  const s = requireStudent(me, true);
   const unit = String(a.unit);
+  if (req.isClosed(unit, req.gradeOf(s))) fail('「' + req.unitName(unit) + '」目前沒有開放');
+  await req.addUnits([unit]);
   const qs = pool(req.bank.bank, unit, RECITE);
   if (!qs.length || !req.stagesOf(unit).includes(RECITE)) fail('這個單元沒有背誦內容');
   const sheet = reciteSheet(qs);
@@ -407,10 +417,11 @@ export async function recite(req: Req, me: Me, a: Row) {
 export async function review(req: Req, me: Me, a: Row) {
   const s = requireStudent(me);
   const [old] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, kind: 'review' });
-  if (old) return paperView(req, old, s);
+  if (old) { await needPaper(req, old); return paperView(req, old, s); }
   const all = req.unitsFor(req.gradeOf(s)).filter(u => !req.isReview(u));
   const units = ((a.units || []) as unknown[]).map(String).filter(u => all.includes(u));
   if (!units.length) fail('請至少選一個單元');
+  await req.addUnits(units);
   const stage = String(a.stage || '全部');
   const n = Math.max(5, Math.min(50, Math.round(Number(a.n) || 20)));
   await req.progressOf([s.key]);
@@ -435,6 +446,7 @@ export async function reveal(req: Req, me: Me, a: Row) {
   const s = requireStudent(me, true);
   const [act] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) });
   if (!act) fail('找不到這次作答，可能已經交卷了，請重新整理');
+  await needPaper(req, act);
   const qid = String(a.qid);
   if (!(act.question_ids as string[]).includes(qid)) fail('這題不在這份卷裡');
   if (!(act.revealed as string[]).includes(qid)) await req.db.update('active_attempts', { id: act.id }, { revealed: [...act.revealed, qid] });
@@ -465,6 +477,7 @@ export async function submit(req: Req, me: Me, a: Row) {
   const [act] = await req.db.select('active_attempts', { org_id: req.orgId, student_key: s.key, id: String(a.attemptId) });
   const kindOf = act?.kind;
   if (!kindOf) fail('找不到這次作答，可能已經交卷了，請重新整理');
+  await needPaper(req, act);
   const practice = isPractice(kindOf);
   let mode: 'solo' | 'helped' | 'practice' = 'practice', helper = '';
   if (!practice) {
@@ -569,7 +582,10 @@ export async function recordsOf(req: Req, s: Pick<Stu, 'key' | 'cls'>) {
   const h = await History.load(req, s.key);
   await req.progressOf([s.key]);
   const stageAvg: Row[] = [];
-  req.unitsFor(req.gradeOf(s as Stu)).forEach(u => {
+  // 已關閉、但自己做過的單元也要列（關閉後成績保留，老師 2026-12-31）
+  const g = req.gradeOf(s as Stu), did = new Set(h.atts.map(a => a.unit)), closed = req.closedUnits(g).filter(u => did.has(u));
+  await req.needMeta(closed);
+  [...req.unitsFor(g), ...closed].forEach(u => {
     const sm = req.statusMap(s.key, u);
     req.stagesOf(u).forEach(st => {
       const xs = h.of(u, st).filter(a => !(a.kind === 'prep' && req.practiceOnly(u, st))).map(a => a.score);   // 只練習的高層次不列平均

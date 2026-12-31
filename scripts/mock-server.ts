@@ -90,7 +90,7 @@ export function init() {
       concepts: read('concepts'), misconceptions: read('misconceptions'),
       questions: read('questions'), question_templates: read('question_templates'), roster: read('roster'),
     };
-    if (PREVIEW) data.unit_stages.forEach(u => { u.open = true; });
+    if (PREVIEW && !process.env.MOCK_KEEP_OPEN) data.unit_stages.forEach(u => { u.open = true; });
     await importAll(db, data, { name: '測試國中', domain: DOMAIN, ownerEmail: TEACHER, ownerName: '測試老師' });
     const rv: Record<string, string[]> = {};
     (data.review_members || []).forEach(r => (rv[r.review] ||= []).push(r.member));

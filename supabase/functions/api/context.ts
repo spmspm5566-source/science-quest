@@ -2,7 +2,7 @@
 import type { Db, Row } from '../_shared/db.ts';
 import {
   type BankConfig, type Question, type ReviewUnit, type Stage, type Status, type Template, type Scene, type UnitKind,
-  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, prepareBank, paperCapacity, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
+  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, origId, unique, prepareBank, paperCapacity, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
 } from '../_shared/core/index.ts';
 
 export class UserError extends Error {}
@@ -35,7 +35,27 @@ export const keyWindows = (cfg: Cfg) => ({
 export interface ReviewPoint { name: string; members: string[]; concepts?: string[] }
 export interface UnitRow { code: string; name: string; display_name: string; grade: number; ord: number; kind?: UnitKind; subject?: string; points?: ReviewPoint[] }
 export interface StageRow { org_id: string | null; unit: string; stage: Stage; ord: number; pass_score: number | null; per_paper: number | null; open: boolean }
+// ---------- 單元開放（老師 2026-12-31：依年級開放、關閉後成績保留） ----------
+/** 存在 settings 的這個鍵；老師還沒用過「單元開放」頁時沒有這筆，照 unit_stages 的預設 */
+export const OPEN_KEY = '單元開放';
+/** open＝年級 → 開放的單元；past＝曾經開放過的單元（關閉後老師仍要看得到成績） */
+export interface OpenCfg { open: Record<string, string[]>; past: string[] }
+export function parseOpen(v: unknown): OpenCfg | null {
+  if (!v) return null;
+  try {
+    const x = JSON.parse(String(v));
+    const list = (l: unknown) => (Array.isArray(l) ? unique(l.map(String)) : []);
+    return { open: Object.fromEntries(Object.entries(x.open || {}).map(([g, l]) => [g, list(l)])), past: list(x.past) };
+  } catch { return null; }
+}
+/** 各單元有哪些關卡、高層次一份卷出得到幾題、共幾題（n）：開放單元時算好存起來，平常不用讀題目就知道 */
+export const META_KEY = '單元關卡清單';
+export interface UnitMeta { stages: Stage[]; top: number; /** 存檔時的題數（和 unit_question_counts 比，不同就重算） */ count?: number }
+const openList = (c: OpenCfg | null) => (c ? unique(Object.values(c.open).flat()) : []);
+
 export interface BankData {
+  /** 有載入題目的單元 */
+  loaded: Set<string>;
   raw: Question[]; units: UnitRow[]; stageRows: StageRow[]; templates: Template[]; reviews: ReviewUnit[];
   concepts: Record<string, { name: string; figures: string[] }>;
   mis: Record<string, { name: string; student_idea: string; correct_idea: string }>;
@@ -46,7 +66,7 @@ const BANK_STALE = 15 * 60_000;
 interface BankCache { at: number; data: BankData; prepared: Record<string, { bank: Question[]; byId: Record<string, Question> }> }
 let bankCache: BankCache | null = null;
 let bankLoading: Promise<BankCache> | null = null;
-export function dropBankCache() { bankCache = null; bankLoading = null; }
+export function dropBankCache() { bankCache = null; bankLoading = null; unitCache.clear(); }
 
 /** 轉檔殘留的「[IMG:image186.jpg]」文字標籤（圖已放在 *_images 欄位）：顯示時拿掉（稽核 VIS-03） */
 const stripImgTags = (s: unknown) => String(s ?? '').replace(/\s*\[IMG:[^\]]*\]\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
@@ -61,9 +81,24 @@ export function rowToQuestion(r: Row): Question {
   };
 }
 
+/** 讀這些單元的題目：drafts＝連「未發布」（DRAFT）也要的單元（不含不自動組卷的） */
+async function questionsOf(db: Db, units: string[], drafts: string[]): Promise<Question[]> {
+  const order: [string, 'asc'][] = [['id', 'asc']];
+  const [a, b] = await Promise.all([
+    db.select('questions', { status: 'PUBLISHED', unit: units }, { order }),
+    drafts.length ? db.select('questions', { status: 'DRAFT', auto_paper: true, unit: drafts }, { order }) : Promise.resolve([]),
+  ]);
+  const rows = b.length ? [...a, ...b].sort((x, y) => (x.id < y.id ? -1 : 1)) : a;
+  return rows.map(rowToQuestion);
+}
+
+/**
+ * 全部題庫 2.5 萬題，一次全載會太慢（全班同時進來會塞住）：老師用過「單元開放」頁之後，這裡只載入總複習自己的題目，
+ * 各單元等有人寫到才讀（Req.addUnits）。還沒用過的學校照舊先載入預設開放的單元。
+ */
 async function loadBankData(db: Db): Promise<BankData> {
-  const [qs, units, stageRows, tpls, concepts, mis, rm] = await Promise.all([
-    db.select('questions', { status: 'PUBLISHED' }, { order: [['id', 'asc']] }),
+  const [opens, orgs, units, stageRows, tpls, concepts, mis, rm] = await Promise.all([
+    db.select('settings', { key: OPEN_KEY }), db.select('organizations', {}, { columns: 'id' }),
     db.select<UnitRow>('units', {}, { order: [['ord', 'asc']] }),
     db.select<StageRow>('unit_stages'),
     db.select('question_templates', { open: true }),
@@ -73,8 +108,16 @@ async function loadBankData(db: Db): Promise<BankData> {
   ]);
   const reviews: Record<string, string[]> = {};
   rm.forEach(r => (reviews[r.review] ||= []).push(r.member));
+  const cfgs = opens.map(r => ({ org: r.org_id, open: parseOpen(r.value) })).filter(x => x.open);
+  const load = new Set<string>();
+  const shut = (u: string) => { const l = stageRows.filter(r => r.unit === u); return l.length > 0 && l.every(r => r.open === false); };
+  const useDefault = orgs.some(o => !cfgs.some(x => x.org === o.id));   // 還有學校沒用過「單元開放」頁
+  units.forEach(u => {
+    if (u.kind === 'review') { load.add(u.code); if (useDefault && !shut(u.code)) (reviews[u.code] || []).forEach(m => load.add(m)); }   // 開放中的總複習要用到各節的題目
+    else if (useDefault && !shut(u.code)) load.add(u.code);
+  });
   return {
-    raw: qs.map(rowToQuestion), units, stageRows, reviews: Object.entries(reviews).map(([code, members]) => ({ code, members })),
+    loaded: load, raw: await questionsOf(db, [...load], []), units, stageRows, reviews: Object.entries(reviews).map(([code, members]) => ({ code, members })),
     templates: tpls.map(t => ({ id: t.id, unit: t.unit, concept: t.concept, type: t.type, context: t.context, constant: Number(t.constant) || 1, vars: t.vars || [], formulaNote: t.formula_note || '' })),
     concepts: Object.fromEntries(concepts.map(c => [c.code, { name: c.name, figures: c.figures || [] }])),
     mis: Object.fromEntries(mis.map(m => [m.code, m])),
@@ -100,11 +143,55 @@ function refreshBank(db: Db, now: number): Promise<BankCache> {
   return (bankLoading = p);
 }
 
+const bankCfg = (cfg: Cfg): BankConfig => ({ wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] === '是', expMin: num(cfg, '實驗關最少題數') });
+
+// ---------- 各單元的題目：有人用到才讀，同一個執行個體共用 ----------
+const UNIT_KEEP = 40;   // 最多留幾個單元在記憶體
+interface UnitEntry { at: number; raw: Promise<Question[]>; prepared: Record<string, Question[]>; renewing?: boolean }
+const unitCache = new Map<string, UnitEntry>();
+/** 全班同時開同一個單元也只讀一次；放了 5 分鐘以上先用舊的、背景更新 */
+function readUnits(db: Db, now: number, units: string[]) {
+  const all = questionsOf(db, units, units);
+  units.forEach(u => {
+    const e: UnitEntry = { at: now, raw: all.then(qs => qs.filter(q => q.unit === u)), prepared: {} };
+    const old = unitCache.get(u);
+    const put = () => { unitCache.delete(u); unitCache.set(u, e); };
+    if (old) { old.renewing = true; e.raw.then(() => { if (unitCache.get(u) === old) put(); }, () => { old.renewing = false; }); }
+    else { put(); e.raw.catch(() => { if (unitCache.get(u) === e) unitCache.delete(u); }); }   // 失敗的不留
+  });
+  while (unitCache.size > UNIT_KEEP) unitCache.delete(unitCache.keys().next().value!);
+  return all;
+}
+async function unitQuestions(db: Db, now: number, units: string[], bc: BankConfig): Promise<Question[]> {
+  for (const u of units) { const e = unitCache.get(u); if (e && now - e.at > BANK_STALE) unitCache.delete(u); }
+  const need = units.filter(u => !unitCache.has(u)), old = units.filter(u => { const e = unitCache.get(u); return e && !e.renewing && now - e.at > BANK_TTL; });
+  if (need.length) readUnits(db, now, need).catch(() => {});
+  if (old.length) readUnits(db, now, old).catch(e => console.error('更新單元題目', e));
+  const key = JSON.stringify(bc);
+  return (await Promise.all(units.map(u => unitCache.get(u)!).map(async e => { const raw = await e.raw; return (e.prepared[key] ||= prepareBank(raw, bc)); }))).flat();
+}
+export const metaKey = (cfg: Cfg) => JSON.stringify(bankCfg(cfg));
+/** 讀這些單元的題目，算出關卡清單（一次最多 4 個單元，不留在記憶體） */
+export async function unitMetas(db: Db, cfg: Cfg, units: string[]): Promise<Record<string, UnitMeta>> {
+  const out: Record<string, UnitMeta> = {}, bc = bankCfg(cfg);
+  for (let i = 0; i < units.length; i += 4) {
+    const part = units.slice(i, i + 4), raw = await questionsOf(db, part, part);
+    part.forEach(u => {
+      const mine = raw.filter(q => q.unit === u), qs = prepareBank(mine, bc);
+      out[u] = { stages: LESSON_STAGES.filter(s => pool(qs, u, s).length), top: paperCapacity(pool(qs, u, 'L5')) };
+    });
+  }
+  return out;
+}
+export function parseMeta(cfg: Cfg): Record<string, UnitMeta> {
+  try { const x = JSON.parse(cfg[META_KEY] || '{}'); return x.k === metaKey(cfg) ? x.units || {} : {}; } catch { return {}; }
+}
+
 export async function bankFor(db: Db, cfg: Cfg, now: number, guest = false) {
   let cache = bankCache;
   if (!cache || now - cache.at > BANK_STALE) cache = await refreshBank(db, now);
   else if (now - cache.at > BANK_TTL) refreshBank(db, now).catch(e => console.error('更新題庫快取', e));
-  const bc: BankConfig = { wordBank: cfg['詞庫填空'] !== '否', expStage: cfg['實驗關'] === '是', expMin: num(cfg, '實驗關最少題數') };
+  const bc = bankCfg(cfg);
   const key = JSON.stringify(bc) + (guest ? '|guest' : '');
   if (!cache.prepared[key]) {
     // 2026-12-16 老師決定：校外測試只開放給認識的老師、不對學生公開，題庫全部開放（含出版社題庫）；guestOK 留著備用
@@ -224,7 +311,11 @@ export class Req {
     this.groups = await get('groups:' + this.period + ':', () => this.db.select('groups', { org_id: orgId, period: this.period }, { order: [['id', 'asc']] }));
     if (!light) await this.needBank();
   }
-  async needBank() { this.bank ||= await bankFor(this.db, this.cfg, this.now, this.guest); }
+  async needBank() {
+    if (this.bank) return;
+    this.bank = await bankFor(this.db, this.cfg, this.now, this.guest);
+    if (this.openCfg) await this.needMeta([...openList(this.openCfg), ...this.openCfg.past]);
+  }
   get period() { return String(this.cfg['目前分組期間'] || '1'); }
 
   // ---------- 單元與關卡 ----------
@@ -232,19 +323,69 @@ export class Req {
     const rows = this.bank.stageRows.filter(r => r.unit === unit && r.stage === stage);
     return rows.find(r => r.org_id === this.orgId) || rows.find(r => r.org_id === null);
   }
-  /** 開放中、而且有可自動組卷題目的關卡（初學單元 L1～L5、大單元複習 R1～R3） */
-  stagesOf(unit: string): Stage[] {
-    return (this.memo['st:' + unit] ||= this.allStagesOf(unit).filter(s => this.stageRow(unit, s)?.open !== false));
+  /** 「單元開放」頁的設定；null＝老師還沒用過，照 unit_stages 的預設 */
+  get openCfg(): OpenCfg | null {
+    const raw = this.cfg[OPEN_KEY] || '';
+    if (this._open?.raw !== raw) { this._open = { raw, cfg: parseOpen(raw) }; this.memo = {}; }
+    return this._open.cfg;
   }
+  private _open: { raw: string; cfg: OpenCfg | null } | null = null;
+  /** 這個年級現在能不能作答這個單元（grade＝0：任何一個年級有開放就算） */
+  openFor(unit: string, grade = 0): boolean {
+    if (grade && this.unitGrade(unit) > grade) return false;
+    const c = this.openCfg;
+    if (!c || this.isReview(unit)) return this.stagesOf(unit).length > 0;
+    return (grade ? c.open[grade] || [] : openList(c)).includes(unit) && this.allStagesOf(unit).length > 0;
+  }
+  /** 老師在「單元開放」頁沒有開給這個年級 */
+  isClosed(unit: string, grade: number) { return !!this.openCfg && !!this.unitGrade(unit) && !this.isReview(unit) && !this.openFor(unit, grade); }
+  /** 單元的關卡。能不能作答另外看 openFor：用過「單元開放」頁之後，關閉的單元仍列得出關卡，成績才看得到 */
+  stagesOf(unit: string): Stage[] {
+    const byUnit = !!this.openCfg && !this.isReview(unit);
+    return (this.memo['st:' + unit] ||= this.allStagesOf(unit).filter(s => byUnit || this.stageRow(unit, s)?.open !== false));
+  }
+  /** 題目讀進來了沒（各單元有人用到才讀） */
+  private hasUnit(unit: string) {
+    return this.isReview(unit) ? this.reviewMembers(unit).every(m => this.bank.loaded.has(m)) : this.bank.loaded.has(unit);
+  }
+/** 讀進這些單元的題目（已經在的不重讀）。要出題、批改、看題目內容之前都要先呼叫 */
+  async addUnits(units: string[]) {
+    const known = new Set(this.bank.units.map(u => u.code));
+    const need = unique(units.flatMap(u => (this.isReview(u) ? this.reviewMembers(u) : [u]))).filter(u => known.has(u) && !this.bank.loaded.has(u));
+    if (!need.length) return;
+    const extra = await unitQuestions(this.db, this.now, need, bankCfg(this.cfg));
+    const b = this.bank;
+    // 總複習自己的題目有的引用各節的題（大單元~原題）：和剛讀進來的一起重新整理，才對得到出處
+    const own = b.bank.filter(q => this.isReview(q.unit) && !q.orig), ownIds = new Set(own.map(q => q.id));
+    const add = expandReviews([...own, ...extra], b.reviews).filter(q => ownIds.has(q.id) || !b.byId[q.id]);
+    this.bank = { ...b, loaded: new Set([...b.loaded, ...need]), bank: [...b.bank.filter(q => !ownIds.has(q.id)), ...add], byId: { ...b.byId, ...Object.fromEntries(add.map(q => [q.id, q])) } };
+    this.memo = {};
+  }
+  /** 讀進這些題目所屬的單元 */
+  async needQuestions(ids: string[]) {
+    const miss = unique(ids.filter(id => id && !this.bank.byId[id]).map(origId));
+    if (!miss.length) return;
+    await this.addUnits(unique((await this.db.select('questions', { id: miss }, { columns: 'unit' })).map(r => String(r.unit))));
+  }
+  /** 沒有關卡清單的單元補算（平常開放單元時就算好了） */
+  async needMeta(units: string[]) {
+    const need = unique(units).filter(u => this.unitGrade(u) && !this.isReview(u) && !this.bank.loaded.has(u) && !this.meta[u]);
+    if (!need.length) return;
+    this._meta = { ...this.meta, ...(await polled(this.ctx, 'meta:' + this.orgId + need.join() + metaKey(this.cfg), BANK_TTL, () => unitMetas(this.db, this.cfg, need))) };
+    this.memo = {};
+  }
+  private _meta: Record<string, UnitMeta> | null = null;
+  private get meta() { return (this._meta ||= parseMeta(this.cfg)); }
   /** 有題目的關卡（不管開放與否） */
   allStagesOf(unit: string): Stage[] {
     const list: readonly Stage[] = this.isReview(unit) ? REVIEW_STAGES : LESSON_STAGES;
+    if (!this.hasUnit(unit)) return this.isReview(unit) ? REVIEW_STAGES.filter(s => this.bank.stageRows.some(r => r.unit === unit && r.stage === s)) : this.meta[unit]?.stages || [];
     return (this.memo['all:' + unit] ||= list.filter(s => pool(this.bank.bank, unit, s).length));
   }
   /** 高層次（L5）一份卷出不到「高層次最少題數」（預設 10 題）→ 只練習、不記分、不影響過關（老師 2026-12-26） */
   practiceOnly(unit: string, stage: string): boolean {
     if (stage !== 'L5' || this.isReview(unit)) return false;
-    return (this.memo['po:' + unit] ??= paperCapacity(pool(this.bank.bank, unit, 'L5')) < num(this.cfg, '高層次最少題數'));
+    return (this.memo['po:' + unit] ??= (this.hasUnit(unit) ? paperCapacity(pool(this.bank.bank, unit, 'L5')) : this.meta[unit]?.top ?? 0) < num(this.cfg, '高層次最少題數'));
   }
   /** 單元有沒有會記分的高層次。還沒開放的也算有，免得開放後平時成績往下掉（老師 2026-12-27） */
   hasScoredTop(unit: string): boolean { return this.allStagesOf(unit).includes('L5') && !this.practiceOnly(unit, 'L5'); }
@@ -286,8 +427,18 @@ export class Req {
   unitOpt(unit: string) { return { unit, name: this.unitName(unit), term: this.unitTerm(unit) }; }
   /** 學生看得到的單元：自己年級以下，本年級在前（老師看全部） */
   unitsFor(grade: number): string[] {
-    const us = this.bank.units.filter(u => this.stagesOf(u.code).length && (!grade || u.grade <= grade));
-    return us.sort((a, b) => (grade ? b.grade - a.grade : 0) || a.ord - b.ord).map(u => u.code);
+    return this.sortUnits(this.bank.units.filter(u => this.openFor(u.code, grade)), grade);
+  }
+  private sortUnits(us: UnitRow[], grade: number) { return us.slice().sort((a, b) => (grade ? b.grade - a.grade : 0) || a.ord - b.ord).map(u => u.code); }
+  /** 曾經開放、現在這個年級已關閉的單元 */
+  closedUnits(grade = 0): string[] {
+    const past = new Set(this.openCfg?.past || []);
+    return this.sortUnits(this.bank.units.filter(u => past.has(u.code) && u.kind !== 'review' && (!grade || u.grade <= grade) && !this.openFor(u.code, grade)), grade);
+  }
+  /** 老師看紀錄用的單元選單：開放中的在前，已關閉的排在後面並註明 */
+  recordUnits(grade = 0): string[] { return [...this.unitsFor(grade), ...this.closedUnits(grade)]; }
+  recordOpts(grade = 0) {
+    return [...this.unitsFor(grade).map(u => this.unitOpt(u)), ...this.closedUnits(grade).map(u => ({ ...this.unitOpt(u), name: this.unitName(u) + '（已關閉）' }))];
   }
   conceptName(code: string) { return this.bank.concepts[code]?.name || code; }
 

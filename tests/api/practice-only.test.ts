@@ -12,7 +12,8 @@ describe.skipIf(!hasData)('高層次題目太少只練習', () => {
   const gradeOf = async (u: string) => {
     const g = await t.ok(TEACHER, 'grades', { view: '原班|303' });
     const row = g.rows.find((x: any) => x.seat === '1');
-    return { score: row.scores[u], detail: row.detail[u] as string };
+    // 三年級做二年級單元列在複習成績（老師 2026-12-31）
+    return { score: row.scores[u] ?? row.rscores['low:' + u], detail: (row.detail[u] ?? row.rdetail['low:' + u]) as string };
   };
 
   beforeAll(async () => {
