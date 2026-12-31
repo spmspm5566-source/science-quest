@@ -35,7 +35,7 @@ describe('實驗流程', () => {
       : q.kind === 'mix' ? q.cups.map((c: any) => ({ item: q.items[c.item].id, amount: c.amount, unit: c.unit })) : q.items.filter((o: any) => q.kind === 'order' || o.need).map((o: any) => o.id)]));
     await t.ok(S1, 'prelabGroup', { expId: id, stepId: pre.id, group: 1 });
     expect((await t.ok(S1, 'prelabSubmit', { expId: id, stepId: pre.id, answers })).doneStepIds).toContain(pre.id);
-    await t.ok(S1, 'saveData', { expId: id, stepId: data.id, values: [[25, 28, 31, 34, 37, 40], [25, 30, 35, 40, 45, 50]], deltas: [[0, 3, 6, 9, 12, 15], [0, 5, 10, 15, 20, 25]], complete: true });
+    await t.ok(S1, 'saveData', { expId: id, stepId: data.id, values: [[25, 28, 31, 34, 37, 40, 43], [25, 30, 35, 40, 45, 50, 55]], deltas: [[0, 3, 6, 9, 12, 15, 18], [0, 5, 10, 15, 20, 25, 30]], complete: true });
     expect(await t.err(S1, 'uploadStart', { expId: id, stepId: graph.id, count: 1 })).toContain('請先完成「拍數據表上傳」');
     t.setAi(() => ({ items: [1, 2, 3].map(() => ({ name: 'x', result: '正確', comment: '好' })), summary: '', numbers: [], overall: '好', confidence: 0.9 }));
     await t.upload(S1, id, table.id);

@@ -4,8 +4,8 @@ import { S1, S2, TEACHER, setup } from './harness.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const BAD = { values: [[25, 28, 31, 42, 37, 40], [25, 30, 35, 40, 45, 50]], deltas: [[0, 3, 6, 17, 12, 15], [0, 5, 10, 15, 20, 25]] };
-const worse = { values: [[25, 28, 31, 43, 37, 40], BAD.values[1]], deltas: [[0, 3, 6, 18, 12, 15], BAD.deltas[1]] };
+const BAD = { values: [[25, 28, 31, 42, 37, 40, 43], [25, 30, 35, 40, 45, 50, 55]], deltas: [[0, 3, 6, 17, 12, 15, 18], [0, 5, 10, 15, 20, 25, 30]] };
+const worse = { values: [[25, 28, 31, 43, 37, 40, 43], BAD.values[1]], deltas: [[0, 3, 6, 18, 12, 15, 18], BAD.deltas[1]] };
 const SAY = { good: [], points: [{ no: 1, say: '想想當時', factors: ['溫度計碰到杯底'] }], graph: [], question: '', overall: '好' };
 const GRADE = { items: [1, 2, 3].map(() => ({ name: 'x', result: '正確', comment: '好' })), summary: '', numbers: [], overall: '好', confidence: 0.9 };
 const HINT = { level1: '方向', level2: '範圍', level3: '我們在__的時候，沒有____' };

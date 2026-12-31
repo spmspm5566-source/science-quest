@@ -5,9 +5,9 @@ import { outliers } from '../../supabase/functions/lab/trend.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const OK = { values: [[25, 28, 31, 34, 37, 40], [25, 30, 35, 40, 45, 50]], deltas: [[0, 3, 6, 9, 12, 15], [0, 5, 10, 15, 20, 25]] };
+const OK = { values: [[25, 28, 31, 34, 37, 40, 43], [25, 30, 35, 40, 45, 50, 55]], deltas: [[0, 3, 6, 9, 12, 15, 18], [0, 5, 10, 15, 20, 25, 30]] };
 /** 水第 4 點（1.5 分鐘）偏高 */
-const BAD = { values: [[25, 28, 31, 42, 37, 40], OK.values[1]], deltas: [[0, 3, 6, 17, 12, 15], OK.deltas[1]] };
+const BAD = { values: [[25, 28, 31, 42, 37, 40, 43], OK.values[1]], deltas: [[0, 3, 6, 17, 12, 15, 18], OK.deltas[1]] };
 const SAY = { good: ['甘油的點很整齊'], points: [{ no: 1, say: '這一點偏高，想想當時發生什麼事？', factors: ['溫度計碰到杯底', '讀數時間慢了'] }, { no: 9, say: '不存在的點', factors: [] }], graph: [{ ok: true, text: '兩條線都過原點' }], question: '兩次火力一樣嗎？', overall: '做得不錯' };
 const GRADE = { items: [1, 2, 3].map(() => ({ name: 'x', result: '正確', comment: '好' })), summary: '', numbers: [], overall: '好', confidence: 0.9 };
 const reply = (b: any) => (b.output_config.format.schema.properties.graph ? SAY : GRADE);
@@ -32,8 +32,8 @@ async function ready(team = false) {
 describe('AI 老師診斷', () => {
   it('偏離點規則和網頁 charts.tsx 相同：整齊的不圈、只圈偏掉的那一點並分偏高偏低', () => {
     const pts = (ys: number[]) => ys.map((y, i) => [i * 0.5, y] as [number, number]);
-    expect(outliers(pts(OK.deltas[0]), 25, 0)).toEqual([0, 0, 0, 0, 0, 0]);
-    expect(outliers(pts(BAD.deltas[0]), 25, 0).map(Math.sign)).toEqual([0, 0, 0, 1, 0, 0]);
+    expect(outliers(pts(OK.deltas[0]), 25, 0)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(outliers(pts(BAD.deltas[0]), 25, 0).map(Math.sign)).toEqual([0, 0, 0, 1, 0, 0, 0]);
     expect(outliers(pts([0, 3, 6, 2, 12, 15]), 25, 0).map(Math.sign)).toEqual([0, 0, 0, -1, 0, 0]);
     expect(outliers(pts([0, 9, 1]), 9)).toEqual([0, 0, 0]);
   });
@@ -98,13 +98,13 @@ describe('AI 老師診斷', () => {
     await upTo(BAD);
     await act('diagnoseRun');
     await act('diagnoseRevise', { kind: 'redo', reason: '火力不穩，重做' });
-    expect((await see()).data.values[0]).toEqual(Array(6).fill(null));
+    expect((await see()).data.values[0]).toEqual(Array(7).fill(null));
     expect((await act('diagnoseRun')).error).toContain('還有格子沒填');
     await act('diagnoseRevise', { cancel: true });
     expect((await see()).data).toMatchObject(BAD);
     for (const v of [43, 44]) {
       await act('diagnoseRevise', { kind: 'redo', reason: '再重做一次' });
-      expect((await save({ ...BAD, values: [[25, 28, 31, v, 37, 40], OK.values[1]], deltas: [[0, 3, 6, v - 25, 12, 15], OK.deltas[1]] })).ok).toBe(true);
+      expect((await save({ ...BAD, values: [[25, 28, 31, v, 37, 40, 43], OK.values[1]], deltas: [[0, 3, 6, v - 25, 12, 15, 18], OK.deltas[1]] })).ok).toBe(true);
       expect((await act('diagnoseRun')).ok).toBe(true);
     }
     expect((await act('diagnoseRevise', { kind: 'fix', reason: '又抄錯了' })).error).toContain('用完 3 次');
