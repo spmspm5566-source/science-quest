@@ -4,6 +4,7 @@
 
 import { CELL6 } from './clozeChoices6.ts';
 import { CELL82 } from './clozeChoices82.ts';
+import { CELL92 } from './clozeChoices92.ts';
 
 export const CHOICE_UNITS = new Set(['0701', '0702', '0703']);
 
@@ -61,7 +62,8 @@ const SENT: Record<string, string[][]> = {
 
 /** 找這一格的選項組（還沒排順序）；沒有設計過回 undefined */
 export function choiceSet(unit: string, sent: string, ans: string, stem: string, id = ''): string[] | undefined {
-  if (CELL6[id] || CELL82[id]) return CELL6[id] || CELL82[id];   // 二上第 6 章、二下：每一格都寫好選項
+  const cell = CELL6[id] || CELL82[id] || CELL92[id];   // 二上第 6 章、二下、三下：每一格都寫好選項
+  if (cell) return cell;
   if (!CHOICE_UNITS.has(unit)) return undefined;
   if (stem.includes('[[公轉:')) return ans.length === 1 ? ['A', 'B', 'C', 'D'] : ['ABC', 'BCD', 'CDA', 'DAB'];
   return [...(SENT[sent] || []), ...COMMON].find(s => s.includes(ans));

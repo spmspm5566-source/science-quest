@@ -1,5 +1,6 @@
 import { CELL6 } from '../../supabase/functions/_shared/core/clozeChoices6.ts';
 import { CELL82 } from '../../supabase/functions/_shared/core/clozeChoices82.ts';
+import { CELL92 } from '../../supabase/functions/_shared/core/clozeChoices92.ts';
 // L0 背誦（2026-12-16）：格子拆解、答案比對、抽格、採計規則
 import { describe, expect, it } from 'vitest';
 import { type Question, ST, clozeAnswers, clozeChoices, clozeCorrect, clozeFigPerm, clozeGroups, clozePaper, clozeParts, clozePlain, clozeStem, nextStatus, normAns, reciteGrade, reciteSheet } from '../../supabase/functions/_shared/core/index.ts';
@@ -152,14 +153,15 @@ describe('L0 背誦點選（老師 2026-12-30）', () => {
     expect(new Set(c).size).toBe(4);
     expect(c.filter(x => clozeCorrect(o, x, perm)).length).toBe(1);
   });
-  it('還沒設計選項的單元維持打字', () => expect(clozeChoices(q('0801', '0801-B101', '電阻較{{大}}。', '大'))).toBeUndefined());
-  it('二上第 6 章、二下：每格都有 2 個以上不重複的選項', () => {
-    for (const [id, c] of Object.entries({ ...CELL6, ...CELL82 })) {
+  it('還沒設計選項的單元維持打字', () => expect(clozeChoices(q('9999', '9999-B101', '電阻較{{大}}。', '大'))).toBeUndefined());
+  it('二上第 6 章、二下、三下：每格都有 2 個以上不重複的選項', () => {
+    for (const [id, c] of Object.entries({ ...CELL6, ...CELL82, ...CELL92 })) {
       expect(c.length, id).toBeGreaterThan(1);
       expect(new Set(c).size, id).toBe(c.length);
     }
     expect(Object.keys(CELL6).length).toBe(185);
     expect(Object.keys(CELL82).length).toBe(607);
+    expect(Object.keys(CELL92).length).toBe(533);
   });
   it('化學式的數字不同要算錯（MgO₂ 不是 MgO）', () => {
     const x = q('8-0605', '8-0605-B403', '氧化鎂{{MgO}}。', 'MgO');
