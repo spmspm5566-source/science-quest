@@ -115,7 +115,7 @@ function Tile({ unit, s, eighthSkip, onStart, onRecite }: { unit: string; s: Sta
       <Btn kind="ghost" onClick={() => go()}>↻ 重複練習</Btn>
       {s.wrongCount > 0 && (
         <Btn kind="warn" onClick={() => go('wrong')}>
-          🎯 錯題加強（{s.wrongCount} 題{s.wrongReview || s.wrongExam ? '，其中' + (s.wrongReview ? ' 🔥' + s.wrongReview : '') + (s.wrongExam ? ' ⚡' + s.wrongExam : '') : ''}）
+          🎯 錯題加強（{s.wrongCount} 題{s.wrongLight ? '，其中 ' + s.wrongLight + ' 題再答對一次就移除' : ''}）
         </Btn>
       )}
     </div>

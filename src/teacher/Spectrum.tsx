@@ -24,7 +24,7 @@ export function Spectrum() {
   return <>
     <Card>
       <ViewBar views={d.views} view={d.view} units={d.units} unit={d.unit} allUnits="全部單元" />
-      <Muted>最近 {d.cfg.days} 天、沒看答案的作答（不含練習期）。每層至少 {d.cfg.min} 題才判斷；門檻 {d.cfg.cut.join('、')}%。綠＝穩健、紅＝需加強、灰＝題數不足；↑↓ 是近期與前期比較；⚡＝段考／複習考關鍵錯題 ≥ {d.cfg.keyMax} 題。</Muted>
+      <Muted>最近 {d.cfg.days} 天、沒看答案的作答（不含練習期）。每層至少 {d.cfg.min} 題才判斷；門檻 {d.cfg.cut.join('、')}%。綠＝穩健、紅＝需加強、灰＝題數不足；↑↓ 是近期與前期比較；⚡＝重複答錯、還沒答對的題目 ≥ {d.cfg.keyMax} 題。</Muted>
       <div className="mt-3 flex flex-wrap gap-2">
         {Object.entries(d.count).map(([k, n]) => <Kpi key={k} label={k} value={n as number} />)}
       </div>

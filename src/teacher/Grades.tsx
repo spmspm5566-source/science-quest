@@ -1,4 +1,4 @@
-// 平時成績：依段考區間算每個小單元的平時成績；段考／複習考日期設定；複製到 Excel
+// 平時成績：依段考區間算每個小單元的平時成績；段考日期設定；複製到 Excel
 import { useState } from 'react';
 import { call } from '../api.ts';
 import { Btn, Card, ErrorBox, Input, Loading, Muted, Select, copyTsv, errMsg, stageName, useLoad, useUi } from '../ui.tsx';
@@ -52,24 +52,25 @@ export function Grades() {
         </table></div>
       ) : <Muted>這個區間還沒有正式闖關成績。</Muted>}
     </Card>
-    <DatesCard key={'e' + d.term + d.dates.join()} title="段考日期" kind="段考" term={d.term} range={d.termRange} dates={d.dates} onSaved={r.reload} />
-    <DatesCard key={'r' + d.term + d.reviewDates.join()} title="複習考日期" kind="複習考" term={d.term} range={d.termRange} dates={d.reviewDates} onSaved={r.reload}
-      note="模擬複習考的日期只影響錯題加強（考前 14 天～考後 7 天答錯的題目標 🔥 優先出），不影響平時成績。" />
+    <DatesCard key={'e' + d.term + d.dates.join()} title="段考日期" term={d.term} range={d.termRange} dates={d.dates} onSaved={r.reload} />
+    <Card title="錯題優先出題">
+      <Muted>不用設定日期。學生從二年級開始答錯的題目，段考前、三年級複習考前的練習都會優先出；錯題多的單元出比較多題，答錯越多次的越優先。答錯後，原題或同觀念類題答對 1 題就減輕比重，連續答對 2 題就取消；中間又答錯會重新計算。</Muted>
+    </Card>
   </>;
 }
 
-function DatesCard({ title, kind, term, range, dates, onSaved, note }: { title: string; kind: string; term: string; range: string[]; dates: string[]; onSaved: () => void; note?: string }) {
+function DatesCard({ title, term, range, dates, onSaved }: { title: string; term: string; range: string[]; dates: string[]; onSaved: () => void }) {
   const { toast } = useUi();
   const [text, setText] = useState(dates.join(', '));
   const save = async () => {
     try {
-      await call('setExamDates', { kind, term, list: text.split(/[,，、\s]+/).filter(Boolean) });
+      await call('setExamDates', { term, list: text.split(/[,，、\s]+/).filter(Boolean) });
       toast(title + '已儲存'); onSaved();
     } catch (e) { toast(errMsg(e)); }
   };
   return (
     <Card title={`${title}（${term} 學期）`}>
-      <Muted className="mb-2">{note || '段考日期決定平時成績的區間，也讓考前 14 天～考後 2 天答錯的題目在錯題加強標 ⚡ 優先出。'} 日期格式 2026-10-15，多個用逗號分開；範圍 {range[0]}～{range[1]}。</Muted>
+      <Muted className="mb-2">段考日期決定平時成績的區間。 日期格式 2026-10-15，多個用逗號分開；範圍 {range[0]}～{range[1]}。</Muted>
       <div className="flex gap-2"><Input value={text} onChange={e => setText(e.target.value)} placeholder="2026-10-15, 2026-12-20" /><Btn onClick={save}>儲存</Btn></div>
     </Card>
   );

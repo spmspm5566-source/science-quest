@@ -4,7 +4,7 @@ import {
   type Question, type Detail, type Attempt, type Stage, ST,
   optionPerm, autoOK, prepareBank, wordChips, pool, srcLabel,
   sameConceptExtra, commonPaper, retakePaper, wrongPaper, reviewPaper, reviewShares, Picker, orderPaper,
-  wrongInfo, keyWindowOf, WRONG_W, type KeyWindows,
+  wrongInfo,
   passedScore, stageGrade, unitGrade, unitGradeFor, noTopGradeFor, numList, examNoOf, DEFAULT_BASES,
   statusMap, nextStatus, gradeOne, spectrumOf, DEFAULT_SPEC, genFromTemplate, setRandom, seeded, termOf, termLabel, parseDates,
 } from '../../supabase/functions/_shared/core/index.ts';
@@ -148,7 +148,7 @@ describe('組卷', () => {
     expect(r.filter(id => ids.slice(0, 9).includes(id)).length).toBe(7);
   });
   it('錯題加強：錯題＋每題 2 題類題（有範本先出公式題）', () => {
-    const info = [{ id: 'a0', w: 60, key: '' as const, t: 1 }, { id: 'b0', w: 100, key: 'REVIEW' as const, t: 1 }];
+    const info = [{ id: 'a0', w: 60, times: 1, light: false, t: 1 }, { id: 'b0', w: 100, times: 3, light: false, t: 1 }];
     const tpl = { id: 'P1', unit: '0402', concept: 'C2', type: '乘積' as const, context: '', constant: 1, formulaNote: '',
       vars: [{ name: '電量', unit: '庫侖', vals: [] }, { name: '電流', unit: '安培', vals: [1, 2] }, { name: '時間', unit: '秒', vals: [5, 10] }] };
     const w = wrongPaper(bank, by, '0402', 'L2', info, [tpl]);
@@ -176,40 +176,33 @@ describe('組卷', () => {
   });
 });
 
-describe('錯題消退與考期加權', () => {
-  const qa = Q({ id: 'wa', concept: 'K' }), qb = Q({ id: 'wb', concept: 'K' }), qc = Q({ id: 'wc', concept: 'Z' });
-  const by = { wa: qa, wb: qb, wc: qc };
-  const kw: KeyWindows = { exam: ['2026-12-20'], review: ['2027-01-10'], ew: [14, 2], rw: [14, 7] };
-  const day = (s: string) => Date.parse(s + 'T02:00:00Z');
-  const D = (aid: string, id: string, ok: boolean, at = day('2026-11-01')): Detail =>
+describe('錯題優先（老師 2026-12-31：不限日期、答對減輕、連對兩題取消）', () => {
+  const by = { wa: Q({ id: 'wa', concept: 'K' }), wb: Q({ id: 'wb', concept: 'K' }), wc: Q({ id: 'wc', concept: 'Z' }) };
+  const D = (aid: string, id: string, ok: boolean, at = Date.parse('2025-10-01T02:00:00Z')): Detail =>
     ({ attemptId: aid, at, student: 's', unit: '0402', stage: 'L2', questionId: id, concept: by[id as keyof typeof by].concept, given: '', correctAnswer: '', correct: ok, revealed: false, misconception: '' });
-  const has = () => true;
-  it('考期窗', () => {
-    expect(keyWindowOf('2026-12-06', kw)).toBe('EXAM');
-    expect(keyWindowOf('2026-12-22', kw)).toBe('EXAM');
-    expect(keyWindowOf('2026-12-23', kw)).toBe('');
-    expect(keyWindowOf('2026-12-27', kw)).toBe('REVIEW');
-    expect(keyWindowOf('2027-01-17', kw)).toBe('REVIEW');
-    expect(keyWindowOf('2027-01-18', kw)).toBe('');
+  const wa = (...ds: Detail[]) => wrongInfo(ds, by).find(x => x.id === 'wa');
+  const w1 = D('A1', 'wa', false);
+  it('多久以前答錯都算；答錯那份卷裡的其他作答不算', () => {
+    expect(wa(w1)).toMatchObject({ w: 60, times: 1, light: false });
+    expect(wa(w1, D('A1', 'wb', true), D('A1', 'wb', true))).toMatchObject({ w: 60, light: false });
   });
-  it('一般錯題：原題對 1＋類題對 1 才消退；答錯那份卷不算', () => {
-    const base = [D('A1', 'wa', false), D('A1', 'wb', true)];
-    expect(wrongInfo(base, by, kw, has).map(x => x.id)).toEqual(['wa']);
-    expect(wrongInfo([...base, D('A2', 'wa', true)], by, kw, has).length).toBe(1);
-    expect(wrongInfo([...base, D('A2', 'wa', true), D('A3', 'wb', true)], by, kw, has).length).toBe(0);
-    expect(wrongInfo([...base, D('A2', 'wa', true), D('A3', 'wa', true)], by, kw, () => false).length).toBe(0);
+  it('原題或類題答對 1 題減輕，連續 2 題取消；別的觀念不算', () => {
+    expect(wa(w1, D('A2', 'wb', true))).toMatchObject({ w: 30, light: true });
+    expect(wa(w1, D('A2', 'wb', true), D('A2', 'wa', true))).toBeUndefined();
+    expect(wa(w1, D('A2', 'wb', true), D('A3', 'wb', true))).toBeUndefined();
+    expect(wa(w1, D('A2', 'wc', true), D('A3', 'wc', true))).toMatchObject({ w: 60 });
   });
-  it('權重：初學 30、一般 60、段考 85、複習考 100', () => {
-    expect(wrongInfo([D('A1', 'wa', false)], by, kw, has)[0].w).toBe(WRONG_W.NEW);
-    expect(wrongInfo([D('A0', 'wc', true), D('A1', 'wa', false, day('2026-11-20'))], by, kw, has)[0].w).toBe(WRONG_W.NORMAL);
-    expect(wrongInfo([D('A1', 'wa', false, day('2026-12-15'))], by, kw, has)[0].w).toBe(WRONG_W.EXAM);
-    expect(wrongInfo([D('A1', 'wa', false, day('2027-01-05'))], by, kw, has)[0].w).toBe(WRONG_W.REVIEW);
+  it('中間答錯類題或原題就重新計算；答錯越多次越重；取消後再錯重新開始', () => {
+    expect(wa(w1, D('A2', 'wb', true), D('A3', 'wb', false), D('A4', 'wb', true))).toMatchObject({ w: 30, light: true });
+    expect(wa(w1, D('A2', 'wb', true), D('A3', 'wa', false))).toMatchObject({ w: 80, times: 2, light: false });
+    expect(wa(...['A1', 'A2', 'A3', 'A4', 'A5'].map(a => D(a, 'wa', false)))).toMatchObject({ w: 100, times: 5 });
+    expect(wa(w1, D('A2', 'wa', true), D('A3', 'wa', true), D('A4', 'wa', false))).toMatchObject({ w: 60, times: 1 });
   });
-  it('複習考錯題要連對 3 次、類題至少 2 次', () => {
-    const w = D('A1', 'wa', false, day('2027-01-05'));
-    expect(wrongInfo([w, D('A2', 'wa', true), D('A3', 'wb', true), D('A4', 'wa', true)], by, kw, has).length).toBe(1);
-    expect(wrongInfo([w, D('A2', 'wa', true), D('A3', 'wb', true), D('A4', 'wb', true)], by, kw, has).length).toBe(0);
-    expect(wrongInfo([w, D('A2', 'wa', true), D('A3', 'wb', false), D('A4', 'wb', true), D('A5', 'wb', true)], by, kw, has).map(x => x.id)).toContain('wa');  // 同觀念答錯：連對中斷
+  it('重複練習：上次全對，以前還沒取消的錯題仍優先，且不超過錯題上限', () => {
+    const bank = Array.from({ length: 40 }, (_, i) => Q({ id: 'p' + i, unit: '0402', stage: 'L2', concept: 'C' + (i % 8) }));
+    const old = bank.slice(0, 9).map(q => q.id);
+    const ids = retakePaper(bank, '0402', 'L2', 10, [], [], 0.7, old);
+    expect(ids.length).toBe(10); expect(old.slice(0, 7).every(id => ids.includes(id))).toBe(true); expect(new Set(ids).size).toBe(10);
   });
 });
 

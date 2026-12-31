@@ -146,11 +146,12 @@ export function sameConceptExtra(wrongTaken: number, conceptCount: number, n: nu
 }
 
 /**
- * 重新作答卷：上一次錯題優先（最多 n×錯題上限比例），再補同觀念新題、其他新題，最後才用做過的題目。
+ * 重新作答卷、重複練習：上一次錯題優先，接著是以前還沒取消的錯題 pending（權重高的在前；合計最多 n×錯題上限比例），
+ * 再補同觀念新題、其他新題，最後才用做過的題目。
  * mine＝這位學生這一關的作答明細；attempts＝這一關的作答紀錄。
  */
 export function retakePaper(bank: Question[], unit: string, stage: Stage, n: number,
-  mine: Detail[], attempts: Attempt[], wrongRatio = 0.7): string[] {
+  mine: Detail[], attempts: Attempt[], wrongRatio = 0.7, pending: string[] = []): string[] {
   const pl = pool(bank, unit, stage);
   const inPool: Record<string, Question> = {};
   pl.forEach(q => { inPool[q.id] = q; });
@@ -161,6 +162,7 @@ export function retakePaper(bank: Question[], unit: string, stage: Stage, n: num
   const maxWrong = Math.max(1, Math.floor(n * (isNaN(wrongRatio) ? 0.7 : wrongRatio)));
   const p = new Picker(pl);
   shuffle(wrong).forEach(id => { if (p.chosen.length < maxWrong) p.takeWith(inPool[id], maxWrong); });
+  pending.filter(id => inPool[id] && !wrong.includes(id)).forEach(id => { if (p.chosen.length < maxWrong && p.takeWith(inPool[id], maxWrong)) wrong.push(id); });
   const wrongConcepts = unique(wrong.map(id => inPool[id].concept));
   const unseen = pl.filter(q => !seen.includes(q.id));
   const extra = sameConceptExtra(p.chosen.length, wrongConcepts.length, n);
@@ -203,7 +205,7 @@ export function wrongPaper(bank: Question[], byId: Record<string, Question>, uni
 
 /**
  * 綜合複習題數分配（老師 2026-12-17：錯題多的單元多出幾題）：
- * 權重＝1＋該組還沒消除的錯題數；題數夠時每組至少 1 題，其餘依權重以最大餘數法分配。
+ * 權重＝1＋該組還沒取消的錯題數（已答對 1 題的算半題）；題數夠時每組至少 1 題，其餘依權重以最大餘數法分配。
  */
 export function reviewShares(wrongCounts: number[], n: number): number[] {
   const k = wrongCounts.length;
@@ -222,13 +224,13 @@ export function reviewShares(wrongCounts: number[], n: number): number[] {
 }
 
 /**
- * 綜合複習：pairs＝已過關的 [單元, 關卡]；wrong＝各組還沒消除的錯題（權重高的在前，可省略＝平均分配）。
+ * 綜合複習：pairs＝已過關的 [單元, 關卡]；wrong＝各組還沒取消的錯題（權重高的在前，可省略＝平均分配）；load＝各組分配題數用的錯題量。
  * 錯題多的組分到較多題；組內先放錯題（最多占該組一半），其餘依觀念輪流抽，最後補滿 n 題。
  */
-export function reviewPaper(bank: Question[], pairs: [string, Stage][], n: number, wrong: string[][] = []): string[] {
+export function reviewPaper(bank: Question[], pairs: [string, Stage][], n: number, wrong: string[][] = [], load = pairs.map((_, i) => (wrong[i] || []).length)): string[] {
   const pools = pairs.map(([u, st]) => pool(bank, u, st));
   const p = new Picker(pools.flat());
-  const shares = reviewShares(pairs.map((_, i) => (wrong[i] || []).length), n);
+  const shares = reviewShares(load, n);
   pools.forEach((pl, i) => {
     const target = p.chosen.length + shares[i];
     const inPool: Record<string, Question> = {};

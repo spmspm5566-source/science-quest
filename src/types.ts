@@ -4,7 +4,7 @@ export interface Student {
   group: string; role: string; gk: string; needGroup: boolean;
 }
 export interface StageInfo {
-  stage: string; status: string; pass: number; attempts: number; practices: number; wrongCount: number; wrongExam: number; wrongReview: number;
+  stage: string; status: string; pass: number; attempts: number; practices: number; wrongCount: number; wrongLight: number;
   activeKind: string; inProgress: boolean; best: number | null; avg: number | null; counted: { score: number; passed: boolean; rule?: string } | null;
   coopBy: string[]; coopLow?: boolean; homeBlocked: boolean; prep: boolean;
   /** 高層次題目太少：只練習、不記分 */

@@ -1,70 +1,33 @@
-// 錯題消退與考期加權（舊版 wrongInfo_、keyWindowOf_，老師 2026-12-11 決定）
+// 錯題優先（老師 2026-12-31 修正，取代 2026-12-11 的考期加權）
 //
-// 消退：最後一次答錯後，要「答對原題 1 次」＋「答對同觀念另一題 1 次」才移除；
-//   同觀念沒有別題也沒有類題範本時，原題答對 2 次。答錯那份卷裡的作答不算；再錯重算。
-// 加權（依最後答錯日）：複習考期（考前 14～考後 7 天）100 🔥、段考期（考前 14～考後 2 天）85 ⚡、
-//   初學期（這關第一次作答起 7 天內）30、其他 60。
-//   🔥⚡ 要同觀念連對 3 次（原題 ≥1、類題 ≥1，🔥 類題 ≥2；同觀念答錯重算）；沒有類題時原題答對 3 次。
+// 不看日期：從二年級開始，答錯的題目都一直列為錯題優先，段考、複習考前的練習都適用。
+// 答錯之後（那份卷裡的其他作答不算），看同單元同關卡「原題或同觀念類題」的作答：
+//   答對 1 題 → 減輕比重（權重減半）；連續答對 2 題 → 取消；中間又答錯 → 重新計算。
+// 權重：答錯 1 次 60、2 次 80、3 次以上 100。
 import type { Detail, Question } from './types.ts';
 import { autoOK } from './options.ts';
-import { shiftDate, taipeiDate } from './util.ts';
 
-export const WRONG_W = { REVIEW: 100, EXAM: 85, NORMAL: 60, NEW: 30 } as const;
-export type KeyWindow = 'REVIEW' | 'EXAM' | '';
+export const WRONG_BASE = 60, WRONG_STEP = 20, WRONG_TOP = 100;
+/** 連續答對幾題就取消 */
+export const WRONG_CLEAR = 2;
 
-export interface KeyWindows {
-  exam: string[];            // 段考日期
-  review: string[];          // 複習考日期
-  ew: [number, number];      // 段考加權期（考前、考後天數）
-  rw: [number, number];      // 複習考加權期
-}
+/** times＝還沒取消期間答錯幾次；light＝已答對 1 題、比重減輕 */
+export interface WrongItem { id: string; w: number; times: number; light: boolean; t: number }
 
-export function keyWindowOf(ymd: string, kw: KeyWindows): KeyWindow {
-  const hit = (dates: string[], w: [number, number]) => dates.some(x => ymd >= shiftDate(x, -w[0]) && ymd <= shiftDate(x, w[1]));
-  return hit(kw.review, kw.rw) ? 'REVIEW' : hit(kw.exam, kw.ew) ? 'EXAM' : '';
-}
-
-export interface WrongItem { id: string; w: number; key: KeyWindow; t: number }
-
-/**
- * 還沒消退的錯題，權重高的在前。
- * mine＝這位學生在這一關的作答明細（依時間先後）；hasSim(id, concept)＝同觀念有沒有別題或類題範本可出。
- */
-export function wrongInfo(mine: Detail[], bank: Record<string, Question>, kw: KeyWindows,
-  hasSim: (id: string, concept: string) => boolean): WrongItem[] {
-  const days = mine.map(d => taipeiDate(d.at)).sort();
-  const firstDay = days[0] || '';
-  const st: Record<string, { self: number; sim: number; run: number; c: string; aid: string; day: string; key: KeyWindow; t: number }> = {};
+/** 還沒取消的錯題，權重高的在前。mine＝這位學生在這一關的作答明細（依時間先後） */
+export function wrongInfo(mine: Detail[], bank: Record<string, Question>): WrongItem[] {
+  const st = new Map<string, { run: number; times: number; c: string; aid: string; t: number }>();
   mine.forEach(d => {
-    const id = d.questionId, c = d.concept || '', aid = d.attemptId;
-    if (d.correct) {
-      Object.entries(st).forEach(([k, x]) => {
-        if (x.aid === aid) return;
-        if (k === id) { x.self++; x.run++; }
-        else if (c && x.c === c) { x.sim++; x.run++; }
-      });
-    } else {
-      Object.entries(st).forEach(([k, x]) => { if (k !== id && c && x.c === c && x.aid !== aid) x.run = 0; });
-      const day = taipeiDate(d.at);
-      st[id] = { self: 0, sim: 0, run: 0, c, aid, day, key: keyWindowOf(day, kw), t: d.at };
-    }
+    const id = d.questionId, c = d.concept || '';
+    st.forEach((x, k) => {
+      if (x.aid === d.attemptId || !(k === id || (c && x.c === c))) return;
+      if (!d.correct) x.run = 0;
+      else if (++x.run >= WRONG_CLEAR) st.delete(k);
+    });
+    if (!d.correct) st.set(id, { run: 0, times: (st.get(id)?.times || 0) + 1, c, aid: d.attemptId, t: d.at });
   });
-  return Object.keys(st).filter(id => {
-    if (!autoOK(bank[id])) return false;
-    const s = st[id];
-    if (s.key) {
-      const needSim = s.key === 'REVIEW' ? 2 : 1;
-      if (s.run >= 3 && s.self >= 1 && s.sim >= needSim) return false;
-      if (s.self >= 3 && !hasSim(id, s.c)) return false;
-      return true;
-    }
-    if (s.self >= 1 && s.sim >= 1) return false;
-    if (s.self >= 2 && !hasSim(id, s.c)) return false;
-    return true;
-  }).map(id => {
-    const s = st[id];
-    const w = s.key === 'REVIEW' ? WRONG_W.REVIEW : s.key === 'EXAM' ? WRONG_W.EXAM
-      : firstDay && s.day && s.day <= shiftDate(firstDay, 7) ? WRONG_W.NEW : WRONG_W.NORMAL;
-    return { id, w, key: s.key, t: s.t };
+  return [...st].filter(([id]) => autoOK(bank[id])).map(([id, s]) => {
+    const w = Math.min(WRONG_TOP, WRONG_BASE + WRONG_STEP * (s.times - 1));
+    return { id, w: s.run ? w / 2 : w, times: s.times, light: s.run > 0, t: s.t };
   }).sort((a, b) => b.w - a.w || b.t - a.t);
 }

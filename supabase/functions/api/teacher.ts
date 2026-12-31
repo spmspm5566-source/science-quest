@@ -585,10 +585,10 @@ async function setConfig(req: Req, key: string, value: string) {
   await req.db.upsert('settings', [{ org_id: req.orgId, key, value }], ['org_id', 'key']);
   req.cfg[key] = value || DEFAULT_CONFIG[key] || '';
 }
-/** 段考／複習考日期（每學期分開設定：只換掉這個學期範圍內的日期） */
+/** 段考日期（每學期分開設定：只換掉這個學期範圍內的日期） */
 export async function setExamDates(req: Req, me: Me, a: Row) {
   requireTeacher(me);
-  const key = a.kind === '複習考' ? '複習考日期' : '段考日期';
+  const key = '段考日期';
   let dates = unique(((a.list || []) as unknown[]).map(x => String(x || '').trim()).filter(Boolean)).sort();
   dates.forEach(d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) fail('日期格式不正確：' + d); });
   const term = String(a.term || '');
@@ -827,7 +827,6 @@ export async function grades(req: Req, me: Me, a: Row) {
     reviews: [...lowers.flatMap(u => [...(hasRecite(u, true) ? [{ unit: LOW0 + u, name: '背誦 ' + req.unitName(u) }] : []), { unit: LOW + u, name: req.unitName(u) }]), ...reviews.map(u => ({ unit: u, name: req.unitName(u) }))],
     lowerReview: lowers.length > 0, reviewRule: { bases: rb, spans: rs, perf: rw, names: REVIEW_STAGES.map(s => STAGE_NAMES[s]) },
     dates, terms, term, termRange: range, allDates: parseDates(req.cfg['段考日期']),
-    reviewDates: parseDates(req.cfg['複習考日期']).filter(d => d >= range[0] && d <= range[1]),
   };
 }
 
@@ -861,7 +860,7 @@ export async function spectrum(req: Req, me: Me, a: Row) {
   const rows = studs.map(r => {
     const k = viewKey(r, v), h = new History([], allMine[k] || []);
     const pairs = unique((allMine[k] || []).map(d => d.unit + '|' + d.stage));
-    const keyWrong = pairs.reduce((n, p) => { const [u, st] = p.split('|'); return n + wrongOf(req, h, u, st as Stage).filter(x => x.key).length; }, 0);
+    const keyWrong = pairs.reduce((n, p) => { const [u, st] = p.split('|'); return n + wrongOf(req, h, u, st as Stage).filter(x => x.times > 1 && !x.light).length; }, 0);
     const sp = spectrumOf(by[k] || [], cfg, req.bank.byId, split, keyWrong);
     return { key: k, cls: clsKey(r.cls) + (special(v) ? '-' + seatKey(r.seat) : ''), seat: viewSeat(r, v), name: r.name, group: viewGroup(req, r, v).group, cells: sp.cells, focus: sp.focus, keyWrong };
   });

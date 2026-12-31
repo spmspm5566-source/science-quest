@@ -57,6 +57,6 @@ export function spectrumOf(dets: Detail[], cfg: SpecConfig, bank: Record<string,
   const k = cells.findIndex(c => c.st !== 'ok');
   const focus = k < 0 ? { level: 'L5', st: 'top', label: '全部穩健', rx: '' }
     : { level: SPEC_LEVELS[k].key, st: cells[k].st, label: cells[k].st === 'weak' ? SPEC_LEVELS[k].key + ' 需加強' : SPEC_LEVELS[k].key + ' 題數不足',
-      rx: cells[k].st === 'weak' ? (cells[k].key ? '先清段考／複習考錯題（錯題加強）；' : '') + SPEC_LEVELS[k].rx : '' };
+      rx: cells[k].st === 'weak' ? (cells[k].key ? '先清重複答錯的題目（錯題加強）；' : '') + SPEC_LEVELS[k].rx : '' };
   return { cells, focus };
 }

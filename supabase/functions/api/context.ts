@@ -2,7 +2,7 @@
 import type { Db, Row } from '../_shared/db.ts';
 import {
   type BankConfig, type Question, type ReviewUnit, type Stage, type Status, type Template, type Scene, type UnitKind,
-  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, origId, unique, prepareBank, paperCapacity, pool, statusMap, splitList, taipeiDate, termLabel, termOf, parseDates,
+  LESSON_STAGES, REVIEW_STAGES, ST, expandReviews, origId, unique, prepareBank, paperCapacity, pool, statusMap, splitList, taipeiDate, termLabel, termOf,
 } from '../_shared/core/index.ts';
 
 export class UserError extends Error {}
@@ -12,7 +12,7 @@ export const fail = (msg: string): never => { throw new UserError(msg); };
 export const DEFAULT_CONFIG: Record<string, string> = {
   '每卷題數': '10', '預設及格分數': '80', '基礎概念及格分數': '90', '低於幾分要共學': '60', '錯題上限比例': '0.7', '共學確認角色': '組長,準組長', '共學代理角色': '助教', '目前分組期間': '1',
   '本節課有效時數': '3', '組別上限': '10', '上課日': '一二三四五', '在校時段': '08:00-17:00', '實驗關': '否', '實驗關最少題數': '5', '高層次最少題數': '10',
-  '段考日期': '', '詞庫填空': '是', '複習考日期': '', '段考加權期': '14,2', '複習考加權期': '14,7', '暑期輔導期間': '07-01~08-31',
+  '段考日期': '', '詞庫填空': '是', '暑期輔導期間': '07-01~08-31',
   '第八節可跳過待共學': '是', '平時成績保底': '70,76,82,88,92', '平時成績級距': '5,5,5,3,8', '表現權重': '1.5,2.5,3,3,3',
   '複習成績保底': '70,80,90', '複習成績級距': '9,9,10', '複習表現權重': '2,3,3',
   '監看卡住分鐘': '3', '監看亂猜秒數': '10', '監看待共學分鐘': '5',   // 課堂即時監看的提醒條件（2026-12-20 老師定）
@@ -21,14 +21,6 @@ export const DEFAULT_CONFIG: Record<string, string> = {
 };
 export type Cfg = Record<string, string>;
 export const num = (cfg: Cfg, k: string) => { const n = Number(cfg[k]); return isNaN(n) ? Number(DEFAULT_CONFIG[k]) : n; };
-export function windowCfg(cfg: Cfg, key: string, d: [number, number]): [number, number] {
-  const w = String(cfg[key] || d.join()).split(/[,，、~～\s]+/).map(Number);
-  return [isNaN(w[0]) ? d[0] : w[0], isNaN(w[1]) ? d[1] : w[1]];
-}
-export const keyWindows = (cfg: Cfg) => ({
-  exam: parseDates(cfg['段考日期']), review: parseDates(cfg['複習考日期']),
-  ew: windowCfg(cfg, '段考加權期', [14, 2]), rw: windowCfg(cfg, '複習考加權期', [14, 7]),
-});
 
 // ---------- 題庫快取（同一個 Edge Function 執行個體重複使用，5 分鐘重讀一次） ----------
 /** 大單元的重點（子單元，名稱照 735 輕鬆讀、麻辣地科）：concepts 有填時只算這些觀念 */

@@ -3,11 +3,11 @@ import { DuplicateError, type Row } from '../_shared/db.ts';
 import { myDisputes } from './disputes.ts';
 import {
   type Attempt, type Detail, type Kind, type Question, type Stage, type Status,
-  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, autoOK, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozePlain, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
+  CAN_START, GRADE_SCENES, LETTERS, RECITE, ST, STAGE_NAMES, WB_RE, avg, clozeAnswers, clozeFigPerm, clozeGroups, clozePaper, clozePlain, clozeStem, commonPaper, gradeOne, isPractice, nextStatus,
   optionPerm, orderPaper, pool, prepPaper, reciteGrade, reciteSheet, retakePaper, reviewPaper, srcLabel, stageGrade, wordChips, wrongInfo, wrongPaper,
 } from '../_shared/core/index.ts';
 import {
-  type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, isTestSeat, keyWindows, num,
+  type Req, type Stu, ROLES, SCENE, SCENE_ORDER, SUMMER_SELF, UserError, clsKey, cmpCls, fail, gLabel, inactiveNote, isTestSeat, num,
   sceneLabel, seatKey, termNow,
 } from './context.ts';
 
@@ -42,9 +42,7 @@ export class History {
 }
 
 export function wrongOf(req: Req, h: History, unit: string, stage: Stage) {
-  const pl = req.bank.bank.filter(q => q.unit === unit && q.stage === stage && autoOK(q));
-  const hasSim = (id: string, c: string) => req.bank.templates.some(t => t.unit === unit && t.concept === c) || pl.some(x => x.id !== id && x.concept === c);
-  return wrongInfo(h.detOf(unit, stage), req.bank.byId, keyWindows(req.cfg), hasSim);
+  return wrongInfo(h.detOf(unit, stage), req.bank.byId);
 }
 /** 採計分數：原班＋在家自學的正式闖關；原班沒有時改用菁英班（老師 2026-12-07） */
 export function countedOf(req: Req, h: History, unit: string, stage: string) {
@@ -230,7 +228,7 @@ export async function init(req: Req, me: Me, real: string) {
         const wi = sm[st] === ST.PASS && st !== RECITE ? wrongOf(req, h, u, st) : [];
         return {
           stage: st, status: sm[st], pass: req.passScore(u, st), attempts: mine.length, practices: mine.filter(a => isPractice(a.kind)).length,
-          wrongCount: wi.length, wrongExam: wi.filter(x => x.key === 'EXAM').length, wrongReview: wi.filter(x => x.key === 'REVIEW').length,
+          wrongCount: wi.length, wrongLight: wi.filter(x => x.light).length,
           activeKind: act ? act.kind : '', inProgress: !!act,
           best: mine.length ? Math.max(...mine.map(a => a.score)) : null, avg: avg(mine.map(a => a.score)),
           counted: countedOf(req, h, u, st),
@@ -381,7 +379,7 @@ export async function start(req: Req, me: Me, a: Row) {
     act = newActive(req, s.key, unit, stage, no, 'wrong', orderPaper(w.ids, { ...req.bank.byId, ...w.gen }), w.gen);
   } else {
     const ids = no === 1 && !practice ? await commonIds(req, unit, stage, n, s.name)
-      : retakePaper(req.bank.bank, unit, stage, n, h.detOf(unit, stage), mine, num(req.cfg, '錯題上限比例'));
+      : retakePaper(req.bank.bank, unit, stage, n, h.detOf(unit, stage), mine, num(req.cfg, '錯題上限比例'), wrongOf(req, h, unit, stage).map(x => x.id));
     act = newActive(req, s.key, unit, stage, no, practice ? 'practice' : no === 1 ? 'A' : 'personal', orderPaper(ids, req.bank.byId));
   }
   return paperView(req, await saveActive(req, act), s, h);
@@ -433,9 +431,9 @@ export async function review(req: Req, me: Me, a: Row) {
   });
   if (!pairs.length) fail('選的單元' + (stage === '全部' ? '' : '在「' + stageName(stage) + '」') + '還沒有已過關的階段；綜合複習只出已過關階段的題目');
   const h = await History.load(req, s.key);
-  // 錯題多的單元多出幾題（老師 2026-12-17）：各組還沒消除的錯題，權重高的在前
-  const wrong = pairs.map(([u, st]) => wrongOf(req, h, u, st).slice().sort((x, y) => y.w - x.w).map(x => x.id));
-  const ids = reviewPaper(req.bank.bank, pairs, n, wrong);
+  // 錯題多的單元多出幾題（老師 2026-12-17）：各組還沒取消的錯題，權重高的在前；已答對 1 題的算半題
+  const wrong = pairs.map(([u, st]) => wrongOf(req, h, u, st));
+  const ids = reviewPaper(req.bank.bank, pairs, n, wrong.map(w => w.map(x => x.id)), wrong.map(w => w.reduce((t, x) => t + (x.light ? 0.5 : 1), 0)));
   const label = units.map(u => req.unitName(u)).join('、') + '｜' + (stage === '全部' ? '各階段混合' : stageName(stage));
   const no = h.atts.filter(x => x.unit === REVIEW_UNIT).length + 1;
   return paperView(req, await saveActive(req, newActive(req, s.key, REVIEW_UNIT, label, no, 'review', orderPaper(ids, req.bank.byId))), s);
@@ -463,7 +461,7 @@ const MSG: Record<string, string> = {
   retry: '還差一點！先仔細看下面錯題的答案和說明，想通了再自己作答一次（會換卷，錯題優先出現）。如果第二次還是沒過，就要先進行小組共學。',
   retryEighth: '還差一點！第八節不用共學：先仔細看下面錯題的答案和說明，再換一份卷作答一次（錯題優先出現）。',
   practice: '練習完成！練習不會改變過關狀態，成績會列入紀錄；想再練可以回地圖按「重複練習」或「錯題加強」。',
-  wrong: '錯題加強完成！錯題要「答對原題」又「答對一題同觀念的類題」才會移除；還沒移除的，可以再按「錯題加強」。',
+  wrong: '錯題加強完成！原題或同觀念的類題，答對 1 題就會減少出現，連續答對 2 題就移除；還沒移除的，可以再按「錯題加強」。',
   prep: '練習完成！現在是「練習中」：這次不計分、不影響過關。可以一直練習，老師切換成「挑戰中」後才開始正式計分（正式第 1 次會用全班共同卷）。',
   practiceOnly: '練習完成！這個單元的高層次題目比較少，只提供練習：不記分、不影響過關和平時成績，可以一直練習。',
   review: '綜合複習完成！答錯的題目會列入各單元的「錯題加強」。',
